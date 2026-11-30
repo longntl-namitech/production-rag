@@ -146,7 +146,7 @@ async def test_build_reports_caches_and_clamps_rating(tmp_path):
 )
 async def test_failed_report_raises_graph_incomplete(tmp_path, llm):
     g = _two_cliques()
-    with pytest.raises(GraphIncomplete, match="2 of 2"):
+    with pytest.raises(GraphIncomplete, match=r"2 of 2 .*\((bad_report|length|llm_error) 2\)"):
         await build_reports(llm, DiskCache(tmp_path), g, louvain_levels(g))
     assert list(tmp_path.rglob("*.json")) == []
 

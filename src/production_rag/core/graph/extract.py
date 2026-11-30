@@ -16,7 +16,9 @@ from production_rag.core.llm import BudgetExceeded, Usage
 from production_rag.core.store import point_id
 
 ENTITY_TYPES = ("person", "organization", "location", "event", "concept", "document", "other")
-EXTRACT_MAX_TOKENS = 1000
+EXTRACT_MAX_TOKENS = 2000  # e1 at 1000 hit the cap on 30-92% of chunks (measured 2026-11-30)
+MAX_ENTITIES = 15
+MAX_RELATIONS = 15
 
 
 @dataclass(frozen=True)
@@ -88,7 +90,10 @@ SCHEMA = {
 }
 
 _SYSTEM = f"""Extract the entities and the relations between them from the passage.
+- At most {MAX_ENTITIES} entities and {MAX_RELATIONS} relations: the most important ones.
+- Skip generic phrases and bare clause or point numbers ("khoản 1", "điểm a") as entities.
 - Copy every entity name exactly as it is written in the passage.
+- Keep each description to one short sentence (at most 20 words).
 - Write descriptions in the language of the passage.
 - Use only these entity types: {", ".join(ENTITY_TYPES)}. Laws, decrees and articles are "document".
 - Give each relation a "strength" from 1 (weak) to 10 (strong) and a few comma-separated "keywords".

@@ -17,13 +17,15 @@ from production_rag.core.models import Row, SpecResult
 T = TypeVar("T")
 
 GRAPH_ROOT = Path(".cache/graph")
-EXTRACT_PROMPT_VERSION = "e1"
+EXTRACT_PROMPT_VERSION = "e2"  # e1: no length limits, too many length stops
 CHUNK_CHARS = 800
 FALLBACK = "graph fallback"
 
 
 class GraphIncomplete(RuntimeError):
-    pass
+    def __init__(self, message: str, usage: Usage | None = None):
+        super().__init__(message)
+        self.usage = usage or Usage()  # tokens the failed build already spent
 
 
 def require_extra() -> None:

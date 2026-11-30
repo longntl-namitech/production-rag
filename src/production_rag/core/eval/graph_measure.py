@@ -88,12 +88,12 @@ async def measure(llm, cache: DiskCache, chunks: list[Chunk]) -> dict:
     graph = build_graph(run.results)
     communities = louvain_levels(graph)
     to_report = sum(cache.get(report_key(llm.model, graph, c)) is None for c in communities)
-    report_tokens, report_error = None, None
+    report_error = None
     try:
         _, usage = await build_reports(llm, cache, graph, communities)
-        report_tokens = _per(usage.total, to_report)
     except GraphIncomplete as exc:  # measured anyway: the failures are counted, not fatal
-        report_error = str(exc)
+        report_error, usage = str(exc), exc.usage
+    report_tokens = _per(usage.total, to_report)
     return {
         "chunks": len(chunks),
         "extract_calls": to_extract,

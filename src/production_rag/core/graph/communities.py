@@ -164,7 +164,7 @@ async def build_reports(
     """Cached like extraction; raises `GraphIncomplete` once every call has finished."""
     semaphore = asyncio.Semaphore(concurrency)
     reports: dict[str, Report] = {}
-    failures: list[str] = []
+    failures: list[str] = []  # llm_error | length | bad_report, one per failed community
     usage = Usage()
 
     async def one(c: Community) -> None:
@@ -183,12 +183,15 @@ async def build_reports(
             except BudgetExceeded:
                 raise
             except Exception:
-                failures.append(c.id)
+                failures.append("llm_error")
                 return
         usage += out.usage
-        report = parse_report(out.text) if out.finish_reason != "length" else None
+        if out.finish_reason == "length":
+            failures.append("length")
+            return
+        report = parse_report(out.text)
         if report is None:
-            failures.append(c.id)
+            failures.append("bad_report")
             return
         cache.put(key, out.text)
         reports[c.id] = report
@@ -201,9 +204,11 @@ async def build_reports(
             task.cancel()
         raise
     if failures:
+        reasons = ", ".join(f"{r} {failures.count(r)}" for r in sorted(set(failures)))
         raise GraphIncomplete(
-            f"{len(failures)} of {len(communities)} community reports failed; communities "
-            "not written (rerun to retry only those; the rest is cached)"
+            f"{len(failures)} of {len(communities)} community reports failed ({reasons}); "
+            "communities not written (rerun to retry only those; the rest is cached)",
+            usage,
         )
     return reports, usage
 

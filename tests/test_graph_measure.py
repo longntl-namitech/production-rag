@@ -75,7 +75,8 @@ async def test_measure_counts_failed_reports(tmp_path):
         return "nope" if messages[0]["content"].startswith("You write a report") else triangle
 
     got = await measure(FakeLLM(reply), DiskCache(tmp_path), chunks)
-    assert "1 of 1 community reports failed" in got["report_error"]
+    assert "1 of 1 community reports failed (bad_report 1)" in got["report_error"]
+    assert got["tokens_per_report"] == 15  # the failed call's tokens still count
     assert got["check"]["passed"] is True
 
 
