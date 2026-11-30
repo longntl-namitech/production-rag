@@ -29,9 +29,10 @@ LOUVAIN_SEED = 13
 MAX_COMMUNITY_SIZE = 50
 MAX_LEVELS = 3
 MIN_COMMUNITY_ENTITIES = 3
-REPORT_MAX_TOKENS = 600
+REPORT_MAX_TOKENS = 1200  # r1 at 600 hit the cap on TVPL (measured 2026-11-30)
+MAX_FINDINGS = 5
 REPORT_INPUT_CHARS = 9000  # about 3,000 tokens at 3 chars/token
-REPORT_PROMPT_VERSION = "r1"
+REPORT_PROMPT_VERSION = "r2"  # r1: no length limits, length stops
 REPORTS_PER_CHUNK = 0.3  # placeholder, measured in the budget gate
 REPORT_TOKENS = 2500  # placeholder, measured in the budget gate
 
@@ -98,10 +99,11 @@ REPORT_SCHEMA = {
     },
 }
 
-_SYSTEM = """You write a report about one community of related entities from a knowledge graph.
+_SYSTEM = f"""You write a report about one community of related entities from a knowledge graph.
 - "title": a short name for the community.
-- "summary": a few sentences on what the community is about and how its entities relate.
-- "findings": short, self-contained statements of the most important facts.
+- "summary": at most 3 sentences on what the community is about and how its entities relate.
+- "findings": at most {MAX_FINDINGS} short, self-contained statements of the most important
+  facts, one sentence each.
 - "rating": how important this community is, from 0 (trivial) to 10 (central).
 - Use only the entities and relations given. Write in their language.
 - Reply with JSON only, matching the schema."""
