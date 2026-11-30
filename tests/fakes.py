@@ -1,6 +1,7 @@
 """Deterministic stand-ins for models, so unit tests need no download or network."""
 
 import hashlib
+import json
 import math
 from collections.abc import Callable
 
@@ -99,3 +100,33 @@ def text_row(
         score=score,
         title=title,
     )
+
+
+def extraction_json(entities: list[str], relations: list[tuple[str, str, str, str]] = ()) -> str:
+    """Index E extraction reply: entity names, and (source, target, description, keywords)."""
+    return json.dumps(
+        {
+            "entities": [
+                {"name": n, "type": "concept", "description": f"about {n}"} for n in entities
+            ],
+            "relations": [
+                {"source": a, "target": b, "description": d, "keywords": kw, "strength": 5}
+                for a, b, d, kw in relations
+            ],
+        }
+    )
+
+
+def graph_reply(
+    passages: dict[str, str], other: Callable[[list[dict[str, str]]], str]
+) -> Callable[[list[dict[str, str]]], str]:
+    """Extraction replies by passage text (exact match inside <passage>); anything else: `other`."""
+
+    def reply(messages: list[dict[str, str]]) -> str:
+        user = messages[-1]["content"]
+        if user.startswith("<passage>"):
+            text = user.removeprefix("<passage>\n").removesuffix("\n</passage>")
+            return passages.get(text, extraction_json([]))
+        return other(messages)
+
+    return reply

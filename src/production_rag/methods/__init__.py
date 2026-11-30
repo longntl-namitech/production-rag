@@ -25,6 +25,7 @@ METHOD_NAMES: tuple[str, ...] = (
     "guardrails",
     "passage_graph",
     "raptor",
+    "lightrag",
 )
 
 

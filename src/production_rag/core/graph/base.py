@@ -65,6 +65,17 @@ def context_row(label: str, text: str) -> Row:
     return Row(id=f"graph:{label}", doc_id=f"graph:{label}", text=text, score=0.0, title=label)
 
 
+def cut_lines(lines: list[str], limit: int) -> list[str]:
+    """The leading lines whose joined text (one newline each) fits in `limit` characters."""
+    out, size = [], 0
+    for line in lines:
+        if size + len(line) + 1 > limit:
+            break
+        out.append(line)
+        size += len(line) + 1
+    return out
+
+
 def write_json_atomic(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")

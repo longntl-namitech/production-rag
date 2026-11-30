@@ -12,6 +12,7 @@ from production_rag.core.deps import Deps
 from production_rag.core.graph.base import (
     GRAPH_ROOT,
     GraphIncomplete,
+    cut_lines,
     graph_dir,
     read_json,
     require_extra,
@@ -119,12 +120,7 @@ def report_messages(graph: "nx.Graph", community: Community) -> list[dict[str, s
     )
     for _, _, d in edges:
         lines.append(f"{d['head']} - {d['tail']}: {d['description']}")
-    body, size = [], 0
-    for line in lines:
-        if size + len(line) + 1 > REPORT_INPUT_CHARS:
-            break
-        body.append(line)
-        size += len(line) + 1
+    body = cut_lines(lines, REPORT_INPUT_CHARS)
     return [
         {"role": "system", "content": _SYSTEM},
         {"role": "user", "content": "<community>\n" + "\n".join(body) + "\n</community>"},
