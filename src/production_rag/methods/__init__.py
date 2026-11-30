@@ -23,6 +23,13 @@ METHOD_NAMES: tuple[str, ...] = (
     "llm_rerank",
     "retrieval_sufficiency",
     "guardrails",
+    "passage_graph",
+    "raptor",
+    "lightrag",
+    "hipporag",
+    "pathrag",
+    "graphrag",
+    "drift",
 )
 
 

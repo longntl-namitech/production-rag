@@ -2,6 +2,7 @@ import pytest
 
 from production_rag.core.eval.datasets import (
     legal_corpus,
+    legal_gold_docs,
     load_answer_dataset,
     sample_ids,
     strip_context_prefix,
@@ -31,6 +32,14 @@ def test_legal_corpus_dedupes_across_positions():
     corpus = legal_corpus(rows)
     assert [t for _, t in corpus.values()] == ["A", "B", "C"]
     assert all(k.startswith("vl-") for k in corpus)
+
+
+def test_answer_dataset_gold_docs_for_vi_legal():
+    rows = [{"context": ["ngữ cảnh 1: A", "ngữ cảnh 2: B"]}, {"context": ["ngữ cảnh 1: C"]}]
+    corpus = legal_corpus(rows)
+    ids = {text: key for key, (_, text) in corpus.items()}
+    assert legal_gold_docs(rows[0]) == {ids["A"], ids["B"]}
+    assert legal_gold_docs({"context": ["ngữ cảnh 1:  "]}) == set()
 
 
 @pytest.mark.integration
