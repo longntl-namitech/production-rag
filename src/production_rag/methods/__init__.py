@@ -24,6 +24,7 @@ METHOD_NAMES: tuple[str, ...] = (
     "retrieval_sufficiency",
     "guardrails",
     "passage_graph",
+    "raptor",
 )
 
 
