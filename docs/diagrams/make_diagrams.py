@@ -391,6 +391,13 @@ METHODS = [
     "llm_rerank",
     "retrieval_sufficiency",
     "guardrails",
+    "passage_graph",
+    "raptor",
+    "lightrag",
+    "hipporag",
+    "pathrag",
+    "graphrag",
+    "drift",
 ]
 NEEDS_LLM = {
     "naive_rag",
@@ -403,6 +410,13 @@ NEEDS_LLM = {
     "llm_rerank",
     "retrieval_sufficiency",
     "guardrails",
+    # graph methods: hipporag and graphrag have no-LLM query variants, but index with an LLM
+    "raptor",
+    "lightrag",
+    "hipporag",
+    "pathrag",
+    "graphrag",
+    "drift",
 }
 CORE = [
     "embedders",
@@ -416,32 +430,36 @@ CORE = [
     "llm + token budget",
     "query_llm",
     "cache (on disk)",
+    "graph (index E, communities)",
 ]
 
 
 def layout() -> Sketch:
-    s = Sketch(2000, 1140, seed=2)
+    rows = -(-len(METHODS) // 5)
+    dy = (rows - 3) * 84  # the methods frame grows by one row height per row past three
+    s = Sketch(2000, 1140 + dy, seed=2)
     s.heading(
         "Repository layout",
         "src/production_rag: methods use core; core/eval runs the methods on public data.",
     )
     fx, fw = 150, 1810
-    s.frame(fx, 160, fw, 330, "methods/  (one folder each)")
+    s.frame(fx, 160, fw, 330 + dy, "methods/  (one folder each)")
     w, h, gap = 330, 66, 26
     for i, name in enumerate(METHODS):
         row, col = divmod(i, 5)
         fill = "yellow" if name in NEEDS_LLM else "green"
         s.label_box(fx + 28 + col * (w + gap), 230 + row * (h + 18), w, h, fill, name)
-    s.arrow((1055, 498), (1055, 556))
-    s.text(1075, 535, "use", 24)
+    s.arrow((1055, 498 + dy), (1055, 556 + dy))
+    s.text(1075, 535 + dy, "use", 24)
 
-    s.frame(fx, 565, fw, 255, "core/  (shared building blocks)")
+    s.frame(fx, 565 + dy, fw, 255, "core/  (shared building blocks)")
     w, gap = 275, 22
     for i, name in enumerate(CORE):
         row, col = divmod(i, 6)
-        s.label_box(fx + 25 + col * (w + gap), 635 + row * (h + 22), w, h, "blue", name, size=21)
+        y = 635 + dy + row * (h + 22)
+        s.label_box(fx + 25 + col * (w + gap), y, w, h, "blue", name, size=21)
 
-    s.frame(fx, 870, fw, 220, "core/eval/  (measurement)")
+    s.frame(fx, 870 + dy, fw, 220, "core/eval/  (measurement)")
     steps = [
         ("lilac", "datasets", "downloaded at runtime"),
         ("green", "run / run_llm", "retrieval metrics"),
@@ -451,12 +469,12 @@ def layout() -> Sketch:
     w, gap = 380, 60
     for i, (fill, title, line) in enumerate(steps):
         x = fx + 40 + i * (w + gap)
-        s.box(x, 930, w, 130, fill, title, [line], title_size=28, size=22)
+        s.box(x, 930 + dy, w, 130, fill, title, [line], title_size=28, size=22)
         if i:
-            s.arrow((x - gap + 8, 995), (x - 10, 995))
-    s.arrow((fx - 4, 980), (85, 980), (85, 325), (fx - 10, 325))
-    s.text(70, 690, "runs the methods", 24, anchor="middle", rotate=-90)
-    s.text(1960, 1125, "yellow: needs OPENAI_API_KEY", 22, anchor="end")
+            s.arrow((x - gap + 8, 995 + dy), (x - 10, 995 + dy))
+    s.arrow((fx - 4, 980 + dy), (85, 980 + dy), (85, 325), (fx - 10, 325))
+    s.text(70, 690 + dy, "runs the methods", 24, anchor="middle", rotate=-90)
+    s.text(1960, 1125 + dy, "yellow: needs OPENAI_API_KEY", 22, anchor="end")
     return s
 
 
@@ -1367,6 +1385,153 @@ FLOWS = {
             ],
         ],
     ),
+    "passage_graph": (
+        "Dense seeds, their neighbours in a passage graph, reranked together. No LLM.",
+        [
+            [("lilac", "Chunks", ["recursive,", "800 characters"], "doc", [])],
+            [
+                (
+                    "green",
+                    "Passage graph",
+                    ["5 nearest neighbours", "next chunk, same doc", "legal article citations"],
+                    "layers",
+                    [],
+                )
+            ],
+            [("blue", "Dense seeds", ["top k chunks"], "search", [])],
+            [("green", "Add neighbours", ["1 hop in the graph"], "layers", [])],
+            [("blue", "Rerank", ["cross-encoder", "over the union, top k"], "trophy", [])],
+        ],
+    ),
+    "raptor": (
+        "Clusters of chunks are summarized into a tree; one search covers every level.",
+        [
+            [("lilac", "Chunks", ["level 0 of the tree"], "doc", [])],
+            [
+                (
+                    "green",
+                    "Cluster",
+                    ["Gaussian mixture, BIC", "PCA, soft assignment"],
+                    "layers",
+                    [],
+                )
+            ],
+            [("yellow", "Summarize", ["one LLM summary", "per cluster, 3 levels"], "pencil", [])],
+            [
+                (
+                    "blue",
+                    "Search all nodes",
+                    ["chunks and summaries", "in one collection"],
+                    "search",
+                    [],
+                )
+            ],
+            [("green", "Expand", ["a summary gives", "its chunks, in its slot"], "box", [])],
+        ],
+    ),
+    "lightrag": (
+        "LLM keywords match graph entities and relations; chunks are ranked by votes.",
+        [
+            [
+                (
+                    "yellow",
+                    "Extract graph",
+                    ["LLM per chunk:", "entities, relations", "(index E, shared)"],
+                    "pencil",
+                    [],
+                )
+            ],
+            [("yellow", "Keywords", ["LLM: low-level", "and high-level"], "sparkle", [])],
+            [
+                ("blue", "Entities", ["local: low-level", "+ their relations"], "search", []),
+                ("blue", "Relations", ["global: high-level", "+ their entities"], "search", []),
+            ],
+            [("green", "Rank chunks", ["votes, then", "best match score"], "chart", [])],
+            [("lilac", "Context", ["entities, relations,", "chunks"], "doc", [])],
+        ],
+    ),
+    "hipporag": (
+        "Facts that match the query seed Personalized PageRank over entities and passages.",
+        [
+            [
+                (
+                    "yellow",
+                    "Extract graph",
+                    ["index E", "+ passage nodes", "+ synonym edges"],
+                    "pencil",
+                    [],
+                )
+            ],
+            [("blue", "Facts", ["top 5 by", "query embedding"], "search", [])],
+            [("yellow", "Filter", ["LLM keeps relevant", "facts (not _nofilter)"], "sparkle", [])],
+            [("green", "PageRank", ["seeds: fact entities", "+ dense passages"], "chart", [])],
+            [("blue", "Passages", ["ranked by", "PageRank score"], "trophy", [])],
+        ],
+    ),
+    "pathrag": (
+        "Flow-pruned paths between the matched entities become the context.",
+        [
+            [
+                (
+                    "yellow",
+                    "Extract graph",
+                    ["LLM per chunk:", "entities, relations", "(index E, shared)"],
+                    "pencil",
+                    [],
+                )
+            ],
+            [("yellow", "Keywords", ["same LLM call", "as lightrag"], "sparkle", [])],
+            [("blue", "Match entities", ["top 10 by", "keyword embedding"], "search", [])],
+            [
+                (
+                    "green",
+                    "Prune paths",
+                    ["flow x0.8 per hop", "cut under 0.05", "up to 3 hops"],
+                    "layers",
+                    [],
+                )
+            ],
+            [("lilac", "Context", ["paths as text,", "best path last"], "doc", [])],
+        ],
+    ),
+    "graphrag": (
+        "Local: matched entities fan out. Global: rated community reports, then map-reduce.",
+        [
+            [
+                (
+                    "yellow",
+                    "Index",
+                    ["index E, Louvain", "communities,", "one LLM report each"],
+                    "pencil",
+                    [],
+                )
+            ],
+            [
+                ("blue", "Local", ["entities -> relations,", "reports, chunks"], "search", []),
+                ("yellow", "Global", ["LLM rates reports,", "descends if >= 5"], "trophy", []),
+            ],
+            [("yellow", "Map-reduce", ["global only:", "points per report"], "bubble", [])],
+            [
+                (
+                    "lilac",
+                    "Context",
+                    ["local: entities, relations,", "reports, chunks", "global: top 20 points"],
+                    "doc",
+                    [],
+                )
+            ],
+        ],
+    ),
+    "drift": (
+        "A primer over community reports, then local searches for its follow-up questions.",
+        [
+            [("yellow", "Primer", ["top 5 reports", "LLM: answer", "+ follow-ups"], "bubble", [])],
+            [("blue", "Local search", ["graphrag local", "per follow-up"], "search", [])],
+            [("yellow", "Step", ["LLM per follow-up:", "answer + new ones"], "sparkle", [])],
+            [("blue", "Local search", ["round 2,", "no LLM call"], "search", [])],
+            [("green", "Merge", ["chunks by best score", "primer + steps"], "layers", [])],
+        ],
+    ),
 }
 
 
@@ -1388,8 +1553,9 @@ def flow(subtitle: str, cols: list, seed: int, title: str) -> Sketch:
     mid = top + max(totals) / 2
     s = Sketch(2000, int(top + max(totals) + 110), seed)
     s.heading(title, subtitle)
-    s.text(40, 156, f"e.g. SciFact claim {EX['qid']}: {EX['query']}", 22)
-    s.text(40, 186, f"gold document: {GOLD['title']}", 22)
+    if any(box[4] for col in cols for box in col):  # graph flows show no traced example
+        s.text(40, 156, f"e.g. SciFact claim {EX['qid']}: {EX['query']}", 22)
+        s.text(40, 186, f"gold document: {GOLD['title']}", 22)
     centres: list[list[float]] = []
     for i, (col, h, total) in enumerate(zip(cols, heights, totals, strict=True)):
         x = margin + i * (w + gap)
@@ -1480,6 +1646,41 @@ TABLE = [
         "llm_rerank",
         ["Query", "Dense top 20", "LLM score 0-10", "Best 5"],
         "An LLM scores the top 20 dense results, the best 5 are kept",
+    ),
+    (
+        "passage_graph",
+        ["Query", "Dense seeds", "+ graph neighbours", "Rerank"],
+        "A no-LLM chunk graph: dense seeds plus their 1-hop neighbours, reranked",
+    ),
+    (
+        "raptor",
+        ["Chunks", "Cluster", "LLM summaries", "Search all levels"],
+        "A tree of LLM summaries over clustered chunks, searched at every level",
+    ),
+    (
+        "lightrag",
+        ["Question", "LLM keywords", "Entities + relations", "Chunks"],
+        "Keywords matched to graph entities and relations, chunks ranked by votes",
+    ),
+    (
+        "hipporag",
+        ["Question", "Facts", "PageRank", "Passages"],
+        "Matched facts seed Personalized PageRank over entities and passages",
+    ),
+    (
+        "pathrag",
+        ["Question", "Entities", "Prune paths", "Path context"],
+        "Flow-pruned paths between matched entities, given to the LLM as text",
+    ),
+    (
+        "graphrag",
+        ["Question", "Entities or reports", "Map-reduce", "Context"],
+        "Local search over entities, global search over community reports",
+    ),
+    (
+        "drift",
+        ["Question", "Primer", "Follow-ups", "Local searches"],
+        "A primer over community reports, then local searches for follow-ups",
     ),
     (
         "context_expansion",
