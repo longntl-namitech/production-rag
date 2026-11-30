@@ -19,6 +19,7 @@ from production_rag.core.graph.extract import estimate_extraction
 from production_rag.core.indexing import Chunk
 from production_rag.core.llm import Usage
 from production_rag.methods.drift import pipeline as drift
+from production_rag.methods.gain_graph import pipeline as gain_graph
 from production_rag.methods.graphrag import pipeline as graphrag
 from production_rag.methods.graphrag.global_search import MAX_MAP_REPORTS, MAX_RATING_CALLS
 from production_rag.methods.hipporag import pipeline as hipporag
@@ -84,6 +85,11 @@ async def _index_passage(deps: Deps, llm: Any, corpus: Corpus, collection: str) 
     return Usage()
 
 
+async def _index_gain(deps: Deps, llm: Any, corpus: Corpus, collection: str) -> Usage:
+    await gain_graph.index(deps, collection, corpus)
+    return Usage()
+
+
 def _index(module) -> IndexHook:
     async def index(deps: Deps, llm: Any, corpus: Corpus, collection: str) -> Usage:
         return await module.index(deps, llm, DiskCache(), collection, corpus)
@@ -99,6 +105,15 @@ _INDEX_COMMUNITIES = _index(graphrag)
 
 async def _passage(question: str, collection: str, deps: Deps, llm: Any, k: int) -> Retrieval:
     return await passage_graph.retrieve(question, collection, deps, k=k, deadline_ms=DEADLINE_MS)
+
+
+def _gain(variant: str) -> RetrieveHook:
+    async def retrieve(question: str, collection: str, deps: Deps, llm: Any, k: int) -> Retrieval:
+        return await gain_graph.retrieve(
+            question, collection, deps, llm, variant=variant, k=k, deadline_ms=DEADLINE_MS
+        )
+
+    return retrieve
 
 
 async def _raptor(question: str, collection: str, deps: Deps, llm: Any, k: int) -> Retrieval:
@@ -167,6 +182,16 @@ GRAPH_METHODS: dict[str, GraphMethod] = {
     m.name: m
     for m in [
         GraphMethod("passage_graph", _index_passage, _passage, _none, 0, (), False),
+        GraphMethod("gain_graph", _index_gain, _gain("gain_graph"), _none, 0, (), False),
+        GraphMethod(
+            "gain_graph_llm",
+            _index_gain,
+            _gain("gain_graph_llm"),
+            gain_graph.estimate_query,
+            1,
+            (),
+            False,
+        ),
         GraphMethod("raptor", _INDEX_RAPTOR, _raptor, _none, 0, (cost_raptor,), True),
         *(
             GraphMethod(v, _INDEX_E, _lightrag(v), lightrag.estimate_query, 1, _E, True)

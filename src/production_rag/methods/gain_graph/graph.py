@@ -6,7 +6,7 @@ from collections import defaultdict
 from production_rag.methods.passage_graph.graph import _knn
 
 K = 10
-WINDOW_LOW = 0.1
+WINDOW_LOW = 0.25  # random-pair p90 on 2wiki with jina-v5-nano; the paper uses 0.1 for NV-Embed-v2
 WINDOW_HIGH = 0.7
 BETA = 0.1
 GRAPH_VERSION = "g1"
