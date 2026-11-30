@@ -2223,6 +2223,11 @@ dependencies = [
 eval = [
     { name = "datasets" },
 ]
+graph = [
+    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "scikit-learn" },
+]
 local-models = [
     { name = "peft" },
     { name = "sentence-transformers" },
@@ -2241,9 +2246,12 @@ parse = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
+    { name = "scikit-learn" },
 ]
 
 [package.metadata]
@@ -2253,6 +2261,7 @@ requires-dist = [
     { name = "fastembed", specifier = ">=0.8" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "markdownify", marker = "extra == 'parse'", specifier = ">=1.1" },
+    { name = "networkx", marker = "extra == 'graph'", specifier = ">=3.6" },
     { name = "openpyxl", marker = "extra == 'parse'", specifier = ">=3.1" },
     { name = "pdfplumber", marker = "extra == 'parse'", specifier = ">=0.11" },
     { name = "peft", marker = "extra == 'local-models'", specifier = ">=0.15.2" },
@@ -2260,18 +2269,21 @@ requires-dist = [
     { name = "python-docx", marker = "extra == 'parse'", specifier = ">=1.1" },
     { name = "python-pptx", marker = "extra == 'parse'", specifier = ">=1.0" },
     { name = "qdrant-client", specifier = ">=1.20" },
+    { name = "scikit-learn", marker = "extra == 'graph'", specifier = ">=1.9" },
     { name = "sentence-transformers", marker = "extra == 'local-models'", specifier = ">=5.0.0" },
     { name = "torch", marker = "sys_platform == 'linux' and extra == 'local-models'", specifier = ">=2.8.0", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torch", marker = "sys_platform != 'linux' and extra == 'local-models'", specifier = ">=2.8.0" },
     { name = "transformers", marker = "extra == 'local-models'", specifier = ">=4.57.0" },
 ]
-provides-extras = ["local-models", "eval", "parse"]
+provides-extras = ["local-models", "eval", "graph", "parse"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "networkx", specifier = ">=3.6" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.4.1" },
     { name = "ruff", specifier = ">=0.17.3" },
+    { name = "scikit-learn", specifier = ">=1.9" },
 ]
 
 [[package]]
