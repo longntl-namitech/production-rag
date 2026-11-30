@@ -3,12 +3,27 @@
 import string
 import unicodedata
 from collections import Counter
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from production_rag.core.graph.base import read_json, require_extra, write_json_atomic
-from production_rag.core.graph.extract import Extraction
+from production_rag.core.cache import DiskCache
+from production_rag.core.chunking import chunk_documents
+from production_rag.core.deps import Deps
+from production_rag.core.graph.base import (
+    CHUNK_CHARS,
+    EXTRACT_PROMPT_VERSION,
+    GRAPH_ROOT,
+    GraphIncomplete,
+    graph_dir,
+    read_json,
+    require_extra,
+    write_json_atomic,
+)
+from production_rag.core.graph.extract import Extraction, extract_chunks
+from production_rag.core.indexing import Chunk, index_chunks
+from production_rag.core.llm import Usage
 
 if TYPE_CHECKING:
     import networkx as nx
@@ -118,3 +133,52 @@ def _load(path: Path, mtime: int) -> "nx.Graph | None":
     if not data:
         return None
     return nx.node_link_graph(data["graph"], edges="edges")
+
+
+@dataclass(frozen=True)
+class IndexE:
+    graph: "nx.Graph"
+    usage: Usage
+    chunks: list[Chunk]
+
+
+async def ensure_index_e(
+    deps: Deps,
+    llm,
+    cache: DiskCache,
+    collection: str,
+    docs: dict[str, tuple[str | None, str]],
+    *,
+    root: Path = GRAPH_ROOT,
+) -> IndexE:
+    """Chunk and index the docs, then load the saved graph or extract, build and save it."""
+    require_extra()
+    chunks = chunk_documents(docs, CHUNK_CHARS, strategy="recursive")
+    await index_chunks(deps, collection, chunks)
+    path = graph_dir(collection, llm.model, root) / "graph.json"
+    graph = load_graph(path)
+    if graph is not None:
+        return IndexE(graph, Usage(), chunks)
+    run = await extract_chunks(llm, cache, chunks)
+    if run.failures:
+        raise GraphIncomplete(
+            f"{len(run.failures)} of {len(chunks)} chunks failed extraction; graph for "
+            f"{collection!r} not written (rerun to retry only those; the rest is cached)"
+        )
+    graph = build_graph(run.results)
+    meta = {
+        "model": llm.model,
+        "prompt_version": EXTRACT_PROMPT_VERSION,
+        "chunks": len(chunks),
+    }
+    save_graph(path, graph, meta)
+    return IndexE(graph, run.usage, chunks)
+
+
+def load_index_e(collection: str, model: str, root: Path = GRAPH_ROOT) -> "nx.Graph":
+    graph = load_graph(graph_dir(collection, model, root) / "graph.json")
+    if graph is None:
+        raise FileNotFoundError(
+            f"no graph for {collection!r} with model {model!r}; run the index step first"
+        )
+    return graph

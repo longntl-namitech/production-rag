@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import os
 import uuid
 from dataclasses import dataclass, field
@@ -76,3 +77,8 @@ def read_json(path: Path) -> Any | None:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def prompt_tokens(messages: list[dict[str, str]], max_tokens: int) -> int:
+    """Upper bound: 3 characters per token (conservative for English and Vietnamese)."""
+    return sum(math.ceil(len(m["content"]) / 3) for m in messages) + max_tokens
