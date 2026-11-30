@@ -1,5 +1,6 @@
 import itertools
 import json
+import math
 
 import pytest
 from fakes import FakeLLM
@@ -9,6 +10,8 @@ from production_rag.core.graph.base import GraphIncomplete, sibling
 from production_rag.core.graph.communities import (
     REPORT_INPUT_CHARS,
     REPORT_SCHEMA,
+    REPORT_TOKENS,
+    REPORTS_PER_CHUNK,
     Community,
     CommunityIndex,
     build_reports,
@@ -198,4 +201,4 @@ def test_load_communities_missing(tmp_path):
 
 def test_estimate_reports():
     calls, tokens = estimate_reports(10)
-    assert calls == 3 and tokens == 3 * 2500
+    assert calls == math.ceil(10 * REPORTS_PER_CHUNK) and tokens == calls * REPORT_TOKENS

@@ -33,8 +33,9 @@ REPORT_MAX_TOKENS = 1200  # r1 at 600 hit the cap on TVPL (measured 2026-11-30)
 MAX_FINDINGS = 5
 REPORT_INPUT_CHARS = 9000  # about 3,000 tokens at 3 chars/token
 REPORT_PROMPT_VERSION = "r2"  # r1: no length limits, length stops
-REPORTS_PER_CHUNK = 0.3  # placeholder, measured in the budget gate
-REPORT_TOKENS = 2500  # placeholder, measured in the budget gate
+# max over 5 datasets, 50 chunks each, rounded up (results/graph_measure_*.json, 2026-11-30)
+REPORTS_PER_CHUNK = 1.5
+REPORT_TOKENS = 1200
 
 
 @dataclass(frozen=True)
