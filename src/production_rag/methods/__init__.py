@@ -29,6 +29,7 @@ METHOD_NAMES: tuple[str, ...] = (
     "hipporag",
     "pathrag",
     "graphrag",
+    "drift",
 )
 
 
