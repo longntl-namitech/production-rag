@@ -153,6 +153,11 @@ def _key(model: str, messages: list[dict[str, str]]) -> str:
     return DiskCache.key(model, REPORT_PROMPT_VERSION + _SYSTEM, messages[-1]["content"])
 
 
+def report_key(model: str, graph: "nx.Graph", community: Community) -> str:
+    """The cache key of a community's report."""
+    return _key(model, report_messages(graph, community))
+
+
 async def build_reports(
     llm, cache: DiskCache, graph: "nx.Graph", communities: list[Community], *, concurrency: int = 8
 ) -> tuple[dict[str, Report], Usage]:
