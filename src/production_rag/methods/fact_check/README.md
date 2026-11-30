@@ -21,10 +21,29 @@
 - A statement (an answer, a message, a paragraph) must be checked against a document collection, and it may mix several facts.
 
 ## How it works
-- `extract_claims` asks the model for up to 5 self-contained claims, each with a short search query. Opinions, questions, greetings and promises are skipped. Blank entries and duplicates are dropped.
-- `check_claim` retrieves evidence for each claim with any variant (`base`, default `hybrid_weighted_rrf`) and `judge_claim` labels it `supported`, `refuted` or `unverified` from the retrieved passages only. No evidence means `unverified` with no LLM call.
-- A verdict the model cannot give cleanly (invalid JSON, a label outside the three, a reply cut at the token cap, a failed call) has no label and an error. In the eval such a verdict is `failed` and is never scored as `unverified`. A 401 or 403 raises `AuthFailed`, and `BudgetExceeded` propagates.
-- `aggregate` gives the statement label: any `refuted` claim makes it `refuted`, else any `unverified` claim makes it `unverified`, else `supported`. A statement with no checkable claim is `not_relevant`. In this statement label only, a failed claim counts as `unverified`, and it keeps its error on its `ClaimResult`.
+A statement can mix several facts, some right and some wrong. Judging it as a whole hides which part fails, and one search for the whole statement may find evidence for only one fact. Fact check splits the statement into single claims, finds evidence for each claim separately, judges each one, then combines the claim labels into one statement label.
+
+### Claim extraction
+- One LLM call lists up to 5 checkable claims, one fact per claim. Each claim is made self-contained: names and numbers spelled out, no pronouns, so it can be searched and judged without the rest of the statement. The output is capped at 512 tokens.
+- Opinions, questions, greetings and promises are skipped. When nothing is checkable, the list is empty.
+- Each claim comes with a short search query written for finding evidence; a claim without one is searched by its own text. Blank and duplicate claims (ignoring case) are dropped.
+- If the extraction reply is unusable, the statement gets no label and an error; no claim is checked.
+
+### Evidence retrieval
+- Each claim's query is searched on its own, by default the top 5 of `hybrid_weighted_rrf`; any variant can be used. Claims are checked in parallel.
+- Searching per claim means each fact gets its own top 5, rather than the facts competing for one result list.
+
+### Verdict per claim
+- One LLM call per claim labels it from the retrieved passages only, not from what the model knows: `supported` (the passages state or directly imply it), `refuted` (they state something incompatible, including the opposite direction of an effect) or `unverified` (they do not settle it or are about something else). The model is told to judge the claim as written, not a nearby claim, and gives a one-sentence reason. The output is capped at 256 tokens.
+- No evidence means `unverified` with no LLM call.
+- A verdict the model cannot give cleanly (not valid, a label outside the three, cut at the cap, or a failed call) or a failed retrieval leaves the claim with no label and an error. In the eval such a verdict is `failed` and is never scored as `unverified`.
+
+### Aggregation
+- Any `refuted` claim makes the statement `refuted`, else any `unverified` claim makes it `unverified`, else it is `supported`. One wrong fact is enough to make a statement wrong, and a statement is only `supported` when every claim is.
+- A statement with no checkable claim is `not_relevant`.
+- In this statement label only, a claim with no label counts as `unverified`; the claim itself keeps its error.
+
+Code: [`claims.py`](claims.py), [`verdict.py`](verdict.py), [`pipeline.py`](pipeline.py).
 
 ## Production lessons
 - Claims are extracted first, so a statement that mixes facts gets one verdict per claim.

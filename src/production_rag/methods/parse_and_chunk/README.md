@@ -21,21 +21,48 @@
 - You want to compare how the text is split before changing the retriever.
 
 ## How it works
-- [`parsers.py`](parsers.py) turns each file into Markdown, with a different library per format:
-  - PDF: `pdfplumber`, text plus tables as Markdown tables. A PDF with no text layer is reported as `no_text`.
-  - DOCX: `python-docx`, headings, lists and tables.
-  - PPTX: `python-pptx`, one `##` section per slide.
-  - XLSX: `openpyxl`, one `##` section per sheet, rows as a Markdown table.
-  - HTML: `beautifulsoup4` and `markdownify`, scripts and styles dropped.
-  - Markdown: read as is.
-- [`chunking.py`](../../core/chunking.py) has three strategies:
-  - `fixed`: whitespace-split words packed up to the size.
-  - `recursive`: split on paragraphs, lines, sentences, then words, and pack the pieces.
-  - `markdown`: split on headings and prefix each chunk with its heading path.
-- [`semantic_chunking.py`](../../core/semantic_chunking.py) adds a fourth, `semantic`: split into sentences, embed them, and start a new chunk where neighbouring sentences are far apart (the top 5% of the distances in that document). Chunks are never cut below 100 characters (a short tail joins the chunk before it) and never grow past 800. It needs the embedder, so it is its own async function and not a `chunk_documents` strategy; `index_files(strategy="semantic")` and the `chunk_semantic` eval variant use it. No LLM, and `overlap` does not apply.
-- `recursive` and `markdown` accept an overlap: the next chunk starts with the tail of the previous one. `fixed` does not (it raises an error).
-- [`pipeline.py`](pipeline.py) `index_files` parses the files, chunks them and calls `index_chunks`, which stores a dense vector and BM25 vectors for every chunk.
-- The eval variants are `chunk_recursive_800`, `chunk_recursive_800_o200`, `chunk_recursive_400` and `chunk_semantic`. Each searches its own collection, built with its own chunker, size and overlap.
+Ingest has two jobs: get the text out of the file with its structure intact, and cut it into passages that a retriever can match and an LLM can read. Every format is first converted to Markdown, so headings, lists and tables survive in one plain-text form that every chunker can handle.
+
+### Parsing to Markdown
+The format is chosen from the file extension, and each format has its own pip-installable library. No OCR, no layout model, no GPU.
+- PDF (`pdfplumber`): tables are detected on each page and written as Markdown tables, and the running text is taken from outside the table areas, so table cells are not repeated as loose text. Letters are joined into words with a tight spacing tolerance, because the default merged words in tightly set papers ("ofthe").
+- DOCX (`python-docx`): paragraphs and tables are read in document order, so a table stays where it was. The Title style becomes `#`, "Heading N" styles become N levels of `#`, and bullet and numbered list styles become Markdown lists.
+- PPTX (`python-pptx`): each slide becomes a `##` section named after its title (or "Slide N"). Text boxes, grouped shapes and tables are read, and indented bullets keep their level.
+- XLSX (`openpyxl`): each sheet becomes a `##` section holding one Markdown table. Cells give their computed values, not formulas, and empty rows and columns are dropped.
+- HTML (`beautifulsoup4`, `markdownify`): scripts, styles and `noscript` blocks are removed before the conversion, and runs of blank lines are collapsed.
+- Markdown is read as is.
+
+### Failures are per file
+- A file in an unsupported format is skipped with the reason, and a file that fails to parse is reported as failed. Neither stops the other files from being indexed.
+- A PDF whose pages carry no characters (a scan with no text layer) is reported as failed with `no_text`, so it never enters the index as an empty document.
+- A missing parser library is a setup problem, not a file problem, so it stops the run.
+
+### Document title
+- The first Markdown heading becomes the document's title, or the file name when there is none. The title is embedded with every chunk of the document.
+
+### Chunking strategies
+All four cut to a maximum size in characters; they differ in where they prefer to cut.
+- `fixed`: words are packed one after another until the next would pass the size. Simple and structure-blind; it is the [`naive_rag`](../naive_rag/README.md) baseline.
+- `recursive`: cut at the largest boundary that works. The text is split on blank lines (paragraphs); any piece still too long is split on line breaks, then on sentence ends, then on spaces, and only a piece with none of these is hard-cut. The pieces are then packed back together up to the size. Paragraphs stay whole when they fit.
+- `markdown`: the text is first split into sections at headings (ignoring `#` lines inside code blocks), and each section is chunked recursively. Every chunk is prefixed with its heading path, for example `Staff handbook > Leave`, so a chunk cut from deep in a document still says what it is about. If the full path would leave under 100 characters of room for text, only the last heading is used.
+- `semantic`: cut where the topic changes. See below.
+
+### Overlap
+- `recursive` and `markdown` can repeat the end of each chunk at the start of the next, so a sentence near a boundary appears with its context on both sides. The repeated tail starts on a word boundary, and room for it is reserved in advance so a chunk never passes the size.
+- The cost is more chunks to embed and store, and the same text returned twice. `fixed` and `semantic` do not overlap.
+
+### Semantic chunking
+- The text is split into sentences (after `.`, `!` or `?`, and at every line break), and each sentence is embedded with the index's own embedder. No LLM.
+- The distance between each pair of neighbouring sentences (1 minus cosine similarity) is computed. Within each document, the largest 5% of these distances (95th percentile and above) are taken as topic changes, and a new chunk starts there.
+- A topic change does not end a chunk shorter than 100 characters, so one odd sentence does not make a tiny chunk. A chunk also ends when the next sentence would take it past 800 characters, and a single sentence longer than that is cut recursively.
+- A last chunk under 100 characters is joined to the one before it when they fit together in 800.
+- The threshold is relative to each document, so it adapts to how much that document's sentences vary, with no global distance to tune. The cost is one embedding per sentence at index time, on top of the chunk embeddings.
+
+### Indexing
+- Each chunk is stored with a dense vector and BM25 vectors, the same layout as every other method, so any retriever in the repo can search it.
+- Each eval variant (`chunk_recursive_800`, `chunk_recursive_800_o200`, `chunk_recursive_400`, `chunk_semantic`) searches its own collection built with its own chunker, size and overlap, all with dense retrieval, so chunking is the only difference between them.
+
+Code: [`parsers.py`](parsers.py), [`pipeline.py`](pipeline.py), [`chunking.py`](../../core/chunking.py), [`semantic_chunking.py`](../../core/semantic_chunking.py).
 
 ## Formats left out
 - `.doc`, `.ppt`, `.xls`: legacy Office binary formats, convert them with LibreOffice or similar first.

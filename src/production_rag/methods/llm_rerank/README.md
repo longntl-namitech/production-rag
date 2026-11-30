@@ -25,10 +25,21 @@
 - The first stage already ranks the right passage near the top.
 
 ## How it works
-- [`rerank.py`](rerank.py): one LLM call gets the question and every candidate passage, numbered, and replies with a score from 0 to 10 per passage (JSON, capped at 512 tokens). The passages are sorted by score; two passages with the same score keep their search order.
-- The score is the model's own judgement, not a calibrated probability. It is only used to sort.
-- Fallback: a reply that cannot be used (not JSON, a passage missing or repeated, an id or score out of range, a reply cut at the cap, a failed call) returns the passages in their search order. `BudgetExceeded` propagates.
-- [`pipeline.py`](pipeline.py): candidates are the top 20 of [`naive_rag`](../naive_rag/README.md) (fixed 800-character chunks, dense), then `rerank`, then the first `k`.
+The same two-stage idea as [`rerank`](../rerank/README.md): a cheap search finds candidates, a stronger judge orders them. Here the judge is a general-purpose LLM instead of a trained reranker, so it needs no model trained on your domain, at the cost of one LLM call per query.
+
+### Candidate retrieval
+Candidates are the top 20 of [`naive_rag`](../naive_rag/README.md): fixed 800-character chunks, dense search. Twenty is a trade-off between giving the LLM enough room to promote a passage the search ranked too low and keeping the prompt short: every candidate is read in full by the LLM, and anything outside the 20 is lost for good, which is why recall@100 drops (see Results).
+
+### One scoring call for all candidates
+The question and all 20 passages, numbered, go to the LLM in a single call, and the model replies with a score from 0 to 10 for every passage. The prompt anchors the scale: 0 means unrelated or only sharing keywords with the question, 10 means the passage answers it, and the model must judge from the passage text only. Scoring every passage in one call keeps the cost to one round trip per query, about 5,800 tokens at most (20 passages of up to 250 tokens, the instructions, and a reply capped at 512 tokens). Seeing all candidates together also lets the model compare them, though each still gets its own absolute score.
+
+### Sort and cut to k
+The passages are sorted by score and the first `k` (default 5) are kept. Passages with the same score keep their search order, so on a coarse 0 to 10 scale the first stage still breaks ties. The score is the model's own judgement, not a calibrated probability; it is only used to sort, never as a threshold.
+
+### Strict reply check and fallback
+The reply is used only if it is a complete, valid scoring: every passage scored exactly once, ids and scores in range, and the reply not cut off at the token cap. Anything else, including a failed call, returns the passages in their search order, which is the same top `k` `naive_rag` would give, and the result is marked as an unusable reply. A partial scoring is not trusted, because sorting a list where some passages have no score would rank them arbitrarily. Running out of the token budget is not treated as a bad reply: it stops the request. The search deadline covers only the first-stage search, not the LLM call.
+
+Code: [`rerank.py`](rerank.py), [`pipeline.py`](pipeline.py).
 
 ## Run
 

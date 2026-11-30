@@ -20,10 +20,24 @@
 - One request needs several searches with different filters or `k` (for example FAQ entries and documents), and a caller with a hard latency budget.
 
 ## How it works
-- The `deadline_ms` argument of `search` (default 4,000) creates one budget for the whole call ([`pipeline/deadline.py`](../../core/pipeline/deadline.py)).
-- The query is embedded once, then each spec runs as its own task under the remaining budget ([`pipeline/search.py`](../../core/pipeline/search.py)).
-- A spec that raises or runs out of time comes back with `status="failed"` and `error` set to the exception type; the other specs still return. Only the exception type is returned, never its message.
-- If the budget is spent before the query is embedded, `search` raises `DeadlineExpired` (from `production_rag.core.pipeline.search`) instead of returning failed specs.
+Many real requests need more than one search: FAQ entries and documents, two filters, a cheap list and a reranked one. Run one after another, their latencies add up and one failure can sink the whole request. This method runs them as independent branches, called specs, side by side under a single time budget, so a slow branch cannot push the request past its budget and a failing branch only loses its own results.
+
+### One deadline for the whole request
+The caller gives one budget for the whole call, 4,000 ms by default. It becomes a single clock that every stage reads from, instead of a separate timeout per stage. Each stage asks how much time is left and plans accordingly, so a slow early stage leaves less for the later ones instead of pushing the request past its budget.
+
+### Shared query embedding
+The query is embedded once, and only for the kinds of vectors some spec actually needs (dense, sparse, or both). All specs reuse that work, so adding a spec adds a search, not another model call. If the budget is spent before embedding is done, there is nothing useful to return, and the whole request fails as expired.
+
+### One task per spec
+Each spec has its own filter, `k`, search type, and rerank and context settings, and runs as its own concurrent task bounded by whatever is left of the budget. The specs overlap in time instead of queuing. In Results the fan-out is only slightly faster than running the specs one by one (366 against 377 ms p50), because the reranked spec takes most of the time either way: with rerank skipped, p50 falls to 22 ms.
+
+### Failure isolation
+A spec that raises an error or runs out of time comes back marked failed, with only the kind of error and never its message, so internal details do not leak to the caller. The other specs still return their results. The caller gets a partial answer it can use instead of an error for the whole request.
+
+### Optional stages give way first
+Within a spec, the costly optional steps watch the same clock. Reranking is skipped when less than 300 ms is left and falls back to retrieval order on error ([`rerank`](../rerank/README.md)); context expansion returns the hits unexpanded if time runs out ([`context_expansion`](../context_expansion/README.md)). As the budget shrinks, a request degrades to cheaper results before it fails, which is what the 150 ms row in Results shows: the rerank spec is skipped and every spec still returns.
+
+Code: [`pipeline/deadline.py`](../../core/pipeline/deadline.py), [`pipeline/search.py`](../../core/pipeline/search.py).
 
 ## Run
 

@@ -20,8 +20,28 @@
 - Chunks are small and the answer spans the chunk boundary, or a short FAQ entry should come back whole.
 
 ## How it works
-- `search` takes a `context` argument, `ContextOption(prev=n, next=m)` or `ContextOption(full=True)` ([`pipeline/context.py`](../../core/pipeline/context.py)).
-- Chunks are stored with `doc_id` and `chunk_index`; neighbours are fetched with one filtered scroll per hit, after ranking, so they never affect scores.
+Small chunks rank well, because a short chunk is about one thing, but they often hold only part of the answer. Context expansion separates the two jobs: search ranks small chunks, and only afterwards is each hit widened into the text around it before it goes to the generator.
+
+### Search and rank as usual
+The search itself is a normal hybrid search, by default `hybrid_weighted_rrf`, returning the top `k` chunks. Nothing about ranking changes: expansion runs after the final order is fixed, so neighbour text never affects scores, and the hits are exactly the ones the base search would return.
+
+### Chunk position at index time
+Every chunk is stored with the id of its document and its position in that document. This is what makes expansion possible later without re-reading the source: the neighbours of a hit are simply the chunks of the same document with nearby positions.
+
+### Expand each hit
+Two modes are available:
+- **Neighbours**: add up to `n` chunks before and `m` after each hit (each at most 5). The default and the answer eval use one on each side. This suits long documents where the answer runs across a chunk boundary.
+- **Full document**: replace the hit with every chunk of its document. This suits short documents, such as an FAQ entry, that should come back whole.
+
+The chunks are fetched with one filtered lookup per hit, all hits at once, and joined in document order. The hit keeps its rank and score; only its text grows. Hits next to each other in the same document are not merged, so their expanded text can overlap, and two hits from one document in full mode carry the same text twice.
+
+### The trade-off
+Expansion buys context with prompt tokens. With one neighbour on each side, the passage tokens sent to the generator roughly doubled on vi_legal, where documents are split into many chunks, and grew far less on mini_wiki, where most documents are a single chunk (see Results).
+
+### Budget guard
+Like reranking, expansion is optional at runtime. It gets whatever is left of the request budget, minus a small safety margin, and if it runs out the hits are returned unexpanded instead of failing the search.
+
+Code: [`pipeline/context.py`](../../core/pipeline/context.py).
 
 ## Run
 

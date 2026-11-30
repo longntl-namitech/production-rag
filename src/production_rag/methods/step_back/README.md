@@ -24,10 +24,20 @@
 - The question is already general, or the answer sits in one specific passage: the extra query only adds noise to the merge.
 
 ## How it works
-- [`generate.py`](generate.py): the LLM writes one more general question (JSON, capped at 128 tokens). Any bad output, or a step-back that repeats the question, gives the question alone, so search still runs. `BudgetExceeded` propagates.
-- [`pipeline.py`](pipeline.py): `search` is the `multi_query` search. The question and the step-back question each retrieve on their own, then each chunk is kept once with its best score. The default base is `hybrid_weighted_rrf`.
+A specific question can miss the passage that explains it, because that passage talks about the general topic and never mentions the specific case. Step-back adds one more abstract question about the topic or principle behind the original, so the search also reaches that background passage.
+
+### Step-back question
+- The LLM writes one more general question whose answer gives the background needed for the specific one, in the language of the question, without answering or repeating it. The output is capped at 128 tokens, since only one short question is needed.
+- If the output is unusable (not valid, cut at the cap, or the call fails), or the step-back question is the same as the original (ignoring case), only the original question is searched.
+
+### Search both, keep the best score
+- The original question and the step-back question each retrieve on their own with the base search (default `hybrid_weighted_rrf`), and each chunk is kept once with its best score. This is the [`multi_query`](../multi_query/README.md) search with two queries.
+- The original question stays in the search, so specific passages that answer it directly are still found; the step-back question can only add background passages. The trade-off is that those background passages compete for the same top k, so on a question that needs no background they can push out more specific results.
+- The original question is first in the list, so a reranking base scores the merged pool against it.
 
 Source: Zheng et al., [Take a Step Back: Evoking Reasoning via Abstraction in Large Language Models](https://arxiv.org/abs/2310.06117) (2023). Own prompt, reimplemented from the paper.
+
+Code: [`generate.py`](generate.py), [`pipeline.py`](pipeline.py).
 
 ## Run
 
