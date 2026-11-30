@@ -23,11 +23,30 @@
 - One leg is clearly stronger on your data. On TVPL, dense alone beats every hybrid here: fusing in a weaker BM25 leg pulls good dense results down.
 
 ## How it works
-- [`fusion.py`](../../core/fusion.py): each leg is a Qdrant prefetch (`limit = k * 4`) and the outer query fuses them inside Qdrant, so there is one round trip.
-  - `hybrid_rrf`: reciprocal rank fusion, uses ranks only.
-  - `hybrid_dbsf`: distribution-based score fusion, normalises each leg's scores before adding them.
-  - `hybrid_weighted_rrf`: RRF with weights per leg, dense 1.0 and sparse 0.5 (Qdrant 1.17+).
-- Several subqueries are merged by taking each chunk's best score ([multi-query](../multi_query/README.md)).
+Dense and BM25 fail on different queries: dense blurs exact identifiers, BM25 misses paraphrases. Hybrid search runs both and merges their rankings, so a chunk that either leg ranks well can reach the top.
+
+### Two legs
+- The dense leg is [dense retrieval](../dense/README.md); the sparse leg is [BM25](../bm25/README.md) with IDF and no stopword list.
+- Both search the same chunks in the same collection, so a chunk found by both legs is recognised as one result.
+
+### Candidate pools
+- Each leg first retrieves its own candidates: 4 times the number of results asked for (40 for the default k of 10).
+- The wider pool gives a chunk that only one leg ranks highly room to enter the fused list, without fusing the whole collection.
+
+### Fusion
+The two legs score on different scales: cosine similarity for dense, an unbounded BM25 sum for sparse. Adding raw scores would let one leg dominate, so each variant puts them on a common footing first.
+- `hybrid_rrf`, reciprocal rank fusion: each leg contributes a score that shrinks with the chunk's rank in that leg, and the contributions are added. Only ranks are used, so the scales never matter, but how far ahead the top hit was is lost. Both legs count equally.
+- `hybrid_dbsf`, distribution-based score fusion: each leg's scores are normalised using that leg's own score distribution, then added. It keeps how far apart the scores are, which RRF throws away.
+- `hybrid_weighted_rrf`: RRF where the dense leg counts 1.0 and the sparse leg 0.5, so BM25 can still promote a chunk but cannot overrule a strong dense ranking on its own. This is the default variant.
+
+### In-database fusion
+- The two candidate searches and the fusion all run inside Qdrant as one query, so hybrid costs one round trip, not two searches plus a merge in the application. The extra cost over dense alone is the BM25 query encoding and the second candidate search.
+- Weighted RRF needs Qdrant 1.17 or newer.
+
+### Several subqueries
+- When a method sends several rewrites of the query ([multi-query](../multi_query/README.md)), each is fused on its own, and the results are merged by keeping each chunk's best score.
+
+Code: [`pipeline.py`](pipeline.py), [`fusion.py`](../../core/fusion.py).
 
 ## Run
 

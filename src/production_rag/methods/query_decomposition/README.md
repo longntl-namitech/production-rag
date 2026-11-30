@@ -24,10 +24,24 @@
 - A question with one part: the LLM returns it as the only sub-question and the search is the same as plain search, plus one LLM call.
 
 ## How it works
-- [`generate.py`](generate.py): the LLM splits the question into at most 3 sub-questions (JSON, capped at 256 tokens; the cap is the `n` argument). Duplicates are dropped. Any bad output or an empty list gives the original question, so search still runs. `BudgetExceeded` propagates.
-- [`pipeline.py`](pipeline.py): `search` is the `multi_query` search. Each sub-question retrieves on its own, then each chunk is kept once with its best score. With a reranking base, pass `rerank_query=<the original question>`.
+A question that asks for several things at once has one vector that sits between the passages that answer each part, close to none of them. Query decomposition splits it into sub-questions, one per independent part, so each part gets a search aimed at its own passage.
+
+### Split into sub-questions
+- The LLM splits the question into at most 3 sub-questions, each answerable by a different passage and each making sense on its own, in the language of the question, without answering them. The output is capped at 256 tokens.
+- A question with one part comes back as the only sub-question, so a simple question costs one LLM call and is otherwise searched as is.
+- Duplicate sub-questions (ignoring case) are dropped. If the output is unusable (not valid, cut at the cap, or the call fails) or the list is empty, the original question is searched instead.
+
+### Search the sub-questions only
+- Each sub-question retrieves on its own with the base search (default `hybrid_weighted_rrf`), and each chunk is kept once with its best score. This is the [`multi_query`](../multi_query/README.md) search.
+- Unlike `multi_query` and `step_back`, the original question is not added to the search. Each part gets a clean query, but a passage that answers the whole question in one place is only found if a sub-question also matches it.
+- All parts share one top k, so a part whose passages score higher can take most of the slots.
+
+### Rerank against the whole question
+With a reranking base, the original question should be given as the rerank question. Otherwise the merged pool is scored against the first sub-question, and passages for the other parts rank low.
 
 Source: Khot et al., [Decomposed Prompting: A Modular Approach for Solving Complex Tasks](https://arxiv.org/abs/2210.02406) (2022). Own prompt, reimplemented from the paper.
+
+Code: [`generate.py`](generate.py), [`pipeline.py`](pipeline.py).
 
 ## Run
 

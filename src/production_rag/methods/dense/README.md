@@ -25,9 +25,30 @@
 - You cannot afford an embedding call per query (it is the slowest leg here, ~20 ms on CPU per query with a 212M model).
 
 ## How it works
-- [`embedders/jina_local.py`](../../core/embedders/jina_local.py): `jina-embeddings-v5-text-nano-retrieval` with separate `query` and `document` prompts, 768 dimensions, normalised, cosine in Qdrant. Loaded in float32 because bfloat16 weights run slowly on most CPUs.
-- [`embedders/openai_compat.py`](../../core/embedders/openai_compat.py): any OpenAI-compatible `/embeddings` endpoint instead, set `EMBEDDING_BASE_URL`.
-- The query is embedded once per request, whatever the number of specs ([`pipeline/search.py`](../../core/pipeline/search.py)).
+Dense retrieval maps queries and chunks into the same vector space, where texts with similar meaning sit close together even when they share no words. Search is then a nearest-neighbour lookup.
+
+### Asymmetric embedding
+- The model is `jina-embeddings-v5-text-nano-retrieval` (212M parameters), run locally on CPU.
+- It is a retrieval model with two prompts: one for queries and one for documents. A short question and the passage that answers it look very different, and the two prompts let the model place them close together anyway. Embedding a query with the document prompt, or the reverse, would lose that.
+- Weights are loaded in float32, because bfloat16 weights run slowly on most CPUs.
+
+### Document vectors
+- At index time each chunk is embedded together with its document title, so the vector knows what the chunk is about even when the chunk does not say it.
+- Vectors have 768 dimensions and are normalised to unit length, and Qdrant compares them by cosine similarity.
+- The stored text stays the raw chunk; only the vector sees the title.
+
+### Query vector
+- The query is embedded once per request, however many result sets that request asks for, and the dense vector is only computed when some search in the request needs it.
+- This one embedding call is the main cost of the method.
+
+### Nearest-neighbour search
+- Qdrant returns the top k chunks by cosine similarity (k is 10 by default). There is no keyword signal, so exact identifiers and rare names are only matched as well as the model happens to encode them.
+- The whole search runs under a 4-second deadline.
+
+### Remote embedder
+- Any OpenAI-compatible embeddings endpoint can replace the local model. It uses the same call for queries and documents, so the query/document asymmetry above depends on the remote model.
+
+Code: [`embedders/jina_local.py`](../../core/embedders/jina_local.py), [`embedders/openai_compat.py`](../../core/embedders/openai_compat.py), [`pipeline/search.py`](../../core/pipeline/search.py).
 
 ## Run
 

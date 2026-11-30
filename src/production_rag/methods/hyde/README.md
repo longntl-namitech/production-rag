@@ -24,11 +24,24 @@
 - Hybrid retrieval already finds the answer, or the model does not know the domain: an invented passage with wrong facts pulls the search the wrong way.
 
 ## How it works
-- [`generate.py`](generate.py): the LLM writes a short passage that would answer the question (JSON, capped at 256 tokens). Any bad output (not JSON, cut at the cap, a failed call) gives the original question, so search still runs. `BudgetExceeded` propagates.
-- [`pipeline.py`](pipeline.py): `search(queries, ...)` runs the passage through the dense vectors only. A passage matches by meaning, not by words, so the sparse leg is skipped for every query in the list. Because the search type applies to the whole list, with `include_question=True` the question is dense-only too.
-- Two ways to build the queries, both in the table: `hyde_passage` (the passage alone) and `hyde_passage_query` (the question and the passage, merged by best score as in `multi_query`).
+A question and the passage that answers it often look different: the question is short and asks, the passage is longer and states. HyDE closes that gap on the query side. Instead of embedding the question, it embeds a guess at the answer, which sits closer to real answer passages in vector space.
+
+### Hypothetical passage
+- The LLM writes a two to four sentence passage that a reference document would contain to answer the question, stated plainly, with no hedging, in the language of the question. The output is capped at 256 tokens.
+- The passage does not need to be correct. It only needs to use the vocabulary and shape of a real answer; the search then finds the real passage near it. This is also the main risk: if the model does not know the domain, a confident wrong passage pulls the search toward the wrong documents.
+- If the LLM output is unusable (not valid, cut at the cap, or the call fails), the original question is searched instead, so a query never goes without results.
+
+### Dense-only search
+- The passage is searched on the dense vectors only. It matches by meaning, not by exact words, so the keyword (sparse) leg is skipped.
+- The choice applies to the whole query list: when the question is searched alongside the passage, the question is dense-only too, so this method gives up the keyword leg of `hybrid_weighted_rrf` for every query.
+
+### Query sets
+- `hyde_passage`: the passage replaces the question.
+- `hyde_passage_query`: the question and the passage each retrieve on their own, and each chunk is kept once with its best score, as in [`multi_query`](../multi_query/README.md). Keeping the question protects against a passage that drifts off topic, at the cost of one more search.
 
 Source: Gao et al., [Precise Zero-Shot Dense Retrieval without Relevance Labels](https://arxiv.org/abs/2212.10496) (2022). Own prompt, reimplemented from the paper.
+
+Code: [`generate.py`](generate.py), [`pipeline.py`](pipeline.py).
 
 ## Run
 

@@ -20,9 +20,29 @@
 - A question has several parts, or a rewriter produces several phrasings, and each should retrieve on its own.
 
 ## How it works
-- `search` takes `queries`, a list of up to 8 subqueries. All are embedded in one call per vector kind ([`pipeline/search.py`](../../core/pipeline/search.py)).
-- Each spec searches every subquery, then [`merge_max`](../../core/pipeline/merge.py) keeps each chunk once with its best score.
-- When reranking, the `rerank_query` argument (or the first subquery) is used to score the merged pool, so the reranker judges against the original question rather than one fragment. `rerank_query` only applies with a base that reranks (`base="hybrid_rrf_rerank"`); with the default base `search` raises `ValueError`.
+One phrasing of a question finds the passages whose wording or meaning sits close to it, and misses the ones phrased differently. Multi-query searches several phrasings of the same need, each on its own, and pools what they find.
+
+### Rephrasings
+- An LLM writes 3 rephrasings of the question in the same language: synonyms, a shorter keyword form, a more specific form, without answering it. The output is capped at 256 tokens.
+- Rephrasings that repeat the question or each other (ignoring case) are dropped. The original question is always searched first, so the rephrasings can only add results, not replace the question's own.
+- If the LLM output is unusable (not valid, cut at the cap, or the call fails), there are no rephrasings and the question is searched alone.
+- The search step itself takes any list of up to 8 queries, so the same merge also serves step-back and query decomposition.
+
+### One embedding pass
+All queries are embedded together, once per vector kind (dense and sparse), rather than one call per query. The extra queries cost search calls but not extra round trips to the embedder.
+
+### Retrieve per query
+Each query runs the full base search (by default `hybrid_weighted_rrf`) on its own, with the same settings and the same top k. A rephrasing is not mixed into the others' vectors, so a phrasing that is good at finding one passage keeps that strength.
+
+### Merge by best score
+- The result lists are combined so each chunk appears once, with the highest score any query gave it, then the top k are kept.
+- This rewards a chunk that one phrasing finds strongly. It does not reward a chunk for being found by many phrasings, as a fusion by rank would; a chunk that every phrasing finds only weakly stays low.
+
+### Rerank against the original question
+- With a base that reranks, the merged pool (wider than k: 4 times k, up to 100) is rescored against one query: the original question if given, else the first query in the list. The reranker then judges against the whole need, not one rephrasing or fragment.
+- Asking for a separate rerank question with a base that does not rerank is rejected rather than silently ignored.
+
+Code: [`rewrite.py`](rewrite.py), [`pipeline.py`](pipeline.py), [`core/pipeline/search.py`](../../core/pipeline/search.py), [`core/pipeline/merge.py`](../../core/pipeline/merge.py).
 
 ## Run
 

@@ -26,9 +26,27 @@ Three variants share one index: `bm25_no_idf`, `bm25` (IDF on) and `bm25_vi_stop
 - Alone, on paraphrased questions: it trails dense retrieval by 0.08 to 0.15 nDCG@10 on both datasets here.
 
 ## How it works
-- [`sparse/bm25.py`](../../core/sparse/bm25.py): fastembed `Qdrant/bm25` produces term-frequency weights; Qdrant applies IDF at query time when the sparse vector is created with `modifier=IDF` ([`store.py`](../../core/store.py)).
-- The same weights are also stored in `sparse_noidf`, a sparse vector with no modifier, to measure what IDF is worth.
-- The Vietnamese variant removes stopword phrases from [stopwords/vietnamese-stopwords](https://github.com/stopwords/vietnamese-stopwords) on whole-syllable boundaries, longest phrase first, because many entries span several syllables ("bởi vì").
+BM25 scores a chunk by the query words it contains. A word counts more when it appears often in the chunk (with diminishing returns, and relative to the chunk's length) and when it is rare in the corpus (IDF). It matches exact words, so it never confuses two article numbers, but it cannot see that two different words mean the same thing.
+
+### Term weights
+- Each chunk, with its document title in front, is turned into a sparse vector: one entry per word, holding its BM25 term-frequency weight. The weights come from fastembed's `Qdrant/bm25` model.
+- Text is Unicode-normalised first, because decomposed Vietnamese accents (common from macOS input) would otherwise split one syllable into several tokens.
+- The default encoder is set up for English and stems words. The same encoder is used on the Vietnamese corpus.
+- The query goes through the same encoder, and Qdrant scores each chunk by the query words it shares with it.
+
+### IDF at query time
+- The stored weights do not include IDF. Qdrant computes it from the collection's statistics when the query runs, so it stays correct as chunks are added, with no reindexing.
+- Without IDF, a common word like "the" or "người" counts as much as a rare one, so a match on a frequent word can outrank a match on the one word that identifies the answer.
+
+### No-IDF copy
+- The same weights are stored a second time in a sparse vector with IDF switched off. It is not meant to be used, only to measure what IDF is worth on the same index (`bm25_no_idf`).
+
+### Vietnamese stopword removal
+- The `bm25_vi_stopwords` variant removes the words of the [stopwords/vietnamese-stopwords](https://github.com/stopwords/vietnamese-stopwords) list from both chunks and queries before encoding, and turns stemming off.
+- Many Vietnamese stopwords span several syllables ("bởi vì") while the BM25 tokenizer sees one syllable at a time, so the list is matched as phrases on whole-syllable boundaries, longest phrase first.
+- It keeps its own sparse vector with IDF on. The idea is to drop function words by hand; the results below show that IDF already does this, and that the list also drops words that matter.
+
+Code: [`sparse/bm25.py`](../../core/sparse/bm25.py), [`store.py`](../../core/store.py).
 
 ## Run
 
