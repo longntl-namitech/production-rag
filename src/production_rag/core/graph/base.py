@@ -1,16 +1,20 @@
 """Shared helpers for the graph methods: keys, paths, JSON files, the retrieval result."""
 
+import asyncio
 import hashlib
 import json
 import math
 import os
 import uuid
+from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from production_rag.core.llm import DEFAULT_MODEL, Usage
 from production_rag.core.models import Row, SpecResult
+
+T = TypeVar("T")
 
 GRAPH_ROOT = Path(".cache/graph")
 EXTRACT_PROMPT_VERSION = "e1"
@@ -93,3 +97,14 @@ def read_json(path: Path) -> Any | None:
 def prompt_tokens(messages: list[dict[str, str]], max_tokens: int) -> int:
     """Upper bound: 3 characters per token (conservative for English and Vietnamese)."""
     return sum(math.ceil(len(m["content"]) / 3) for m in messages) + max_tokens
+
+
+async def gather_all(aws: list[Awaitable[T]]) -> list[T]:
+    """`asyncio.gather`, but the first exception (e.g. `BudgetExceeded`) cancels the rest."""
+    tasks = [asyncio.ensure_future(a) for a in aws]
+    try:
+        return await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        raise
