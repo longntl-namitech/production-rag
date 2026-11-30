@@ -32,6 +32,8 @@ def _dataset() -> Dataset:
 def test_all_graph_arms_registered():
     assert set(GRAPH_METHODS) == {
         "passage_graph",
+        "gain_graph",
+        "gain_graph_llm",
         "raptor",
         "lightrag_local",
         "lightrag_global",
@@ -75,6 +77,6 @@ def test_graph_arms_share_index_hooks():
 
 
 def test_no_llm_graph_arms_have_zero_query_estimate():
-    for name in ("passage_graph", "raptor", "graphrag_local", "hipporag_nofilter"):
+    for name in ("passage_graph", "gain_graph", "raptor", "graphrag_local", "hipporag_nofilter"):
         assert ARMS[name].estimate("q") == 0
     assert ARMS["graphrag_global"].estimate("q") > ARMS["drift"].estimate("q") > 0

@@ -392,6 +392,7 @@ METHODS = [
     "retrieval_sufficiency",
     "guardrails",
     "passage_graph",
+    "gain_graph",
     "raptor",
     "lightrag",
     "hipporag",
@@ -1403,6 +1404,32 @@ FLOWS = {
             [("blue", "Rerank", ["cross-encoder", "over the union, top k"], "trophy", [])],
         ],
     ),
+    "gain_graph": (
+        "Two filtered seeds spread one step over a cos x sin chunk graph. No LLM index.",
+        [
+            [("lilac", "Chunks", ["recursive,", "800 characters"], "doc", [])],
+            [
+                (
+                    "green",
+                    "Gain graph",
+                    ["10 nearest, cosine 0.25-0.7", "weight cos x sin", "hub penalty"],
+                    "layers",
+                    [],
+                )
+            ],
+            [
+                (
+                    "blue",
+                    "Dense top 10",
+                    ["filtered by cross-encoder", "or LLM, keep 2 seeds"],
+                    "search",
+                    [],
+                )
+            ],
+            [("green", "Diffuse one step", ["seeds spread over", "weighted edges"], "layers", [])],
+            [("blue", "Top k", ["seeds, diffused,", "then filtered fill"], "trophy", [])],
+        ],
+    ),
     "raptor": (
         "Clusters of chunks are summarized into a tree; one search covers every level.",
         [
@@ -1651,6 +1678,11 @@ TABLE = [
         "passage_graph",
         ["Query", "Dense seeds", "+ graph neighbours", "Rerank"],
         "A no-LLM chunk graph: dense seeds plus their 1-hop neighbours, reranked",
+    ),
+    (
+        "gain_graph",
+        ["Query", "Filtered seeds", "One diffusion step", "Top k"],
+        "A no-LLM cos x sin chunk graph: 2 filtered seeds spread one step",
     ),
     (
         "raptor",
