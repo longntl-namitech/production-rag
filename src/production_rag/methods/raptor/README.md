@@ -24,12 +24,26 @@
 - Single-fact questions: a leaf chunk answers them and the summaries only cost index tokens.
 
 ## How it works
-- [`tree.py`](tree.py): level 0 is the chunk vectors. Each level reduces them with PCA to 10 dimensions, fits Gaussian mixtures for 1 to 50 clusters, keeps the count with the lowest BIC, and puts a node in every cluster where its probability is at least 0.1. Every cluster of 2 or more nodes gets one LLM summary (cached, capped at 300 tokens). The summaries are embedded and clustered again, up to 3 levels. PCA replaces the paper's UMAP so no dependency is added.
-- Every node (chunks and summaries) goes into one Qdrant collection `<collection>__raptor`; the tree is saved as `raptor.json`, written last. Any failed summary raises `GraphIncomplete` and writes nothing; the successful ones stay cached.
-- [`pipeline.py`](pipeline.py): `retrieve` searches all nodes at once (the paper's collapsed tree). Hits keep their order; a summary hit is replaced by its chunks, in their own dense order, in the summary's slot; duplicates keep the first slot. The context for the answer eval is the hit summaries and chunks.
-- No hit: plain dense search, flagged `graph fallback`.
+A top-k search returns chunks, and a question about a theme spread over many chunks matches none of them well. RAPTOR adds new nodes that summarize groups of similar chunks, and summaries of those, so the search can hit a node at the right level of detail.
+
+### Clustering
+- Level 0 is the chunk vectors. Each level reduces them with PCA to 10 dimensions and fits Gaussian mixtures with 1 to 50 clusters, keeping the count with the lowest BIC.
+- Assignment is soft: a node joins every cluster where its probability is at least 0.1, and a node under the threshold everywhere joins its best cluster.
+- PCA replaces the paper's UMAP so no dependency is added.
+
+### Summaries and levels
+- Every cluster of 2 or more nodes gets one LLM summary (capped at 300 tokens, in the language of the passages); single-node clusters do not go up.
+- The summaries are embedded and clustered again, up to 3 levels, stopping when a level has fewer than 3 nodes.
+- Summaries are cached under `.cache/llm`. Any failed summary raises `GraphIncomplete` and writes nothing; a rerun pays only for the missing ones. The tree is saved as `raptor.json`, written last.
+
+### Collapsed-tree search
+- Every node, chunks and summaries alike, is in one Qdrant collection `<collection>__raptor`, and the query searches it once.
+- Hits keep their order. A summary hit is replaced by its chunks, in their own dense order, in the summary's slot; a chunk that appears twice keeps its first slot.
+- The context for the answer eval is the hit summaries and chunks, which is what the paper gives the reader. No hit: plain dense search, flagged `graph fallback`.
 
 Source: Sarthi et al., [RAPTOR: Recursive Abstractive Processing for Tree-Organized Retrieval](https://arxiv.org/abs/2401.18059), ICLR 2024. Own prompt, reimplemented from the paper.
+
+Code: [`tree.py`](tree.py), [`pipeline.py`](pipeline.py).
 
 ## Run
 

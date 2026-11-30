@@ -24,13 +24,27 @@
 - Simple lookups: up to 4 LLM calls and 6 local searches per query.
 
 ## How it works
-- Index: the [`graphrag`](../graphrag/README.md) index, reused.
-- [`pipeline.py`](pipeline.py): primer: the top 5 community reports by query embedding go to one LLM call, which returns an intermediate answer and follow-up questions; the first 3 that differ from the question are kept. Round 1: a GraphRAG local search per follow-up. Round 2 (depth 2): one LLM step per follow-up, with its local context, returns that follow-up's answer and new follow-ups; up to 3 new ones run a local search with no further call.
-- Chunks from every local search are merged by best score and cut to k. The context is the primer answer, then each follow-up with its answer and local context (cut at 4,000 characters).
-- Unusable primer: plain dense search, flagged `graph fallback`. A failed step keeps that follow-up's local results and flags the query.
-- Constants chosen here: 5 primer reports, 3 follow-ups, depth 2.
+Global search answers broad questions but stays abstract; local search is specific but needs the right entities. DRIFT starts broad, from a few community reports, and lets the LLM ask the specific follow-up questions that local search then answers.
+
+### Primer
+- The top 5 community reports by query embedding go to one LLM call, which returns an intermediate answer and follow-up questions.
+- The first 3 follow-ups that differ from the question are kept. An unusable primer gives plain dense search, flagged `graph fallback`.
+
+### Follow-up rounds
+- Round 1: a GraphRAG local search per follow-up.
+- Round 2 (depth 2): one LLM step per follow-up, given its local context, returns that follow-up's answer and new follow-ups. Up to 3 new ones run a local search with no further call.
+- A failed step keeps that follow-up's local results and flags the query.
+
+### Merge and context
+- Chunks from every local search are merged by best score and cut to k.
+- The context is the primer answer, then each follow-up with its answer and local context, cut at 4,000 characters.
+
+### Values
+Chosen here: 5 primer reports, 3 follow-ups, depth 2.
 
 Source: Microsoft Research blog, [Introducing DRIFT Search](https://www.microsoft.com/en-us/research/blog/introducing-drift-search-combining-global-and-local-search-methods-to-improve-quality-and-efficiency). There is no paper. Own prompts, reimplemented from the blog.
+
+Code: [`pipeline.py`](pipeline.py), [`graphrag/local.py`](../graphrag/local.py).
 
 ## Run
 

@@ -26,11 +26,25 @@
 - Very large corpora: the nearest-neighbour edges are computed in blocks of 1,024 chunks against all chunks at index time.
 
 ## How it works
-- [`graph.py`](graph.py): edges of three kinds, stored as a JSON list. `knn`: each chunk to its 5 nearest chunks by cosine of the stored dense vectors. `next`: neighbouring chunks of the same document. `cites`: a chunk that mentions "Điều <n>" to the chunk whose heading is that article, in the same document only (a chunk's own heading is not a citation). The citation edge is not in the paper; it is this repo's addition for Vietnamese law.
-- [`pipeline.py`](pipeline.py): `index` chunks the documents (recursive, 800 characters), indexes them and writes `.cache/graph/<key>/passage_graph.json`. `search` takes the dense top `min(k, 20)` as seeds, adds their 1-hop neighbours, scores the union by dense similarity, reranks it with the configured reranker and cuts to k.
-- No neighbour added: plain dense search, flagged `graph fallback`.
+Dense search ranks chunks one by one, so a chunk that only makes sense next to another one, or that the best hit cites, can stay out of the top k. A passage graph links such chunks ahead of time, with no LLM, and lets the reranker decide whether a neighbour belongs in the result.
+
+### Three kinds of edges
+- `knn`: each chunk to its 5 nearest chunks by cosine of the stored dense vectors, computed in blocks of 1,024 chunks so memory stays bounded.
+- `next`: neighbouring chunks of the same document.
+- `cites`: a chunk that mentions "Điều <n>" to the chunk whose heading is that article, in the same document only. A chunk's own heading is not a citation. This edge is not in the paper; it is this repo's addition for Vietnamese law.
+- The edges are saved as JSON under `.cache/graph/<key>/passage_graph.json`; a second `index` reuses the file.
+
+### Seeds, neighbours, rerank
+- The dense top `min(k, 20)` chunks are the seeds; their 1-hop neighbours join them.
+- The union is scored by dense similarity, cut to the rerank pool size and reranked with the configured cross-encoder, then cut to k.
+- Because the seeds are the dense top k, a neighbour can only enter the result through the reranker. Without one, the result is the dense top k.
+
+### Fallback
+When the graph adds no neighbour, the method returns plain dense search, flagged `graph fallback`, so the eval can count it.
 
 Source: Wang et al., [Knowledge Graph Prompting for Multi-Document Question Answering](https://doi.org/10.1609/aaai.v38i17.29889), AAAI 2024. Only the graph construction is used, not the LLM traversal agent. Reimplemented from the paper.
+
+Code: [`graph.py`](graph.py), [`pipeline.py`](pipeline.py).
 
 ## Run
 

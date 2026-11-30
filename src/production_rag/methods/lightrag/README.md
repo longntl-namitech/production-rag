@@ -24,12 +24,29 @@
 - Corpora where the extraction is poor (check the prompt with `core/eval/graph_measure.py` first), or when one LLM call per query is too slow.
 
 ## How it works
-- Index E, shared with `hipporag`, `pathrag`, `graphrag` and `drift` ([`core/graph/`](../../core/graph/)): one LLM call per chunk extracts entities and relations as strict JSON (at most 15 of each, short descriptions), cached under `.cache/llm`. Entities are merged by a normalized name (Unicode NFC, case-folded, outer punctuation stripped; diacritics kept). The graph is saved as JSON; entity and relation vectors go to `<collection>__entities` and `__relations`. Any failed chunk raises `GraphIncomplete` and writes nothing.
-- [`keywords.py`](keywords.py): one LLM call returns `low_level` (names, terms) and `high_level` (themes) keywords, at most 10 each.
-- [`pipeline.py`](pipeline.py): `local` matches the low-level keywords to the top 20 entities and adds their relations; `global` matches the high-level keywords to the top 20 relations and adds their two entities; `hybrid` does both. A chunk's score is the number of matched items that list it plus the best match score. The context is the entity list, the relation list (each cut at 4,000 characters) and the chunks.
+The question names some things and asks about others. LightRAG splits it into specific keywords and broader themes, matches each to a different part of an entity graph, and ranks the chunks that the matched graph items point to.
+
+### Index E (shared)
+- One LLM call per chunk extracts entities and relations as strict JSON: at most 15 of each, one short sentence per description. The output is cached under `.cache/llm`; this index is shared with `hipporag`, `pathrag`, `graphrag` and `drift` ([`core/graph/`](../../core/graph/)).
+- Entities are merged across chunks by a normalized name: Unicode NFC, case-folded, outer punctuation stripped, diacritics kept ("Bà" and "Ba" stay apart).
+- The graph is saved as JSON; entity and relation vectors go to `<collection>__entities` and `__relations`. Any failed chunk raises `GraphIncomplete` and writes nothing.
+
+### Keywords
+One LLM call returns `low_level` keywords (names, terms) and `high_level` keywords (themes), at most 10 each.
+
+### Local, global, hybrid
+- `lightrag_local`: the low-level keywords match the top 20 entities, which bring their relations.
+- `lightrag_global`: the high-level keywords match the top 20 relations, which bring their two entities.
+- `lightrag_hybrid`: both. Items reached through another item inherit its match score.
+
+### Chunk ranking and context
+- A chunk's score is the number of matched items that list it, plus the best match score, so ties break by the best match.
+- The context is the entity list and the relation list, each cut at 4,000 characters, then the chunks.
 - Unusable keywords, no keyword for the mode, or no chunk: plain dense search, flagged `graph fallback`.
 
 Source: Guo et al., [LightRAG: Simple and Fast Retrieval-Augmented Generation](https://arxiv.org/abs/2410.05779). Own prompts, reimplemented from the paper.
+
+Code: [`keywords.py`](keywords.py), [`pipeline.py`](pipeline.py).
 
 ## Run
 

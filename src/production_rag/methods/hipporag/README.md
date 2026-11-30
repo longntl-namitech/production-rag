@@ -24,12 +24,27 @@
 - Single-hop questions on a small corpus: dense search already finds the passage.
 
 ## How it works
-- [`facts.py`](facts.py): a copy of index E (see [`lightrag`](../lightrag/README.md)) plus one passage node per chunk, linked to the entities in it, plus synonym edges between entities whose name embeddings have cosine 0.8 or more. Saved as `hipporag.json`; the facts (`head | relation | tail`) go to `<collection>__facts`.
-- [`pipeline.py`](pipeline.py): the top 5 facts by query embedding; `hipporag` asks an LLM which help (an unusable reply keeps all 5 and flags `graph fallback`). Seeds: each kept fact's entities, weighted by the mean score of the facts that contain them, plus the passage nodes of the top 100 dense chunks at 0.05 times their score. Personalized PageRank ([`core/graph/ppr.py`](../../core/graph/ppr.py), damping 0.5) ranks the passage nodes.
+A multi-hop answer passage often shares nothing with the question except an entity in between. HippoRAG puts entities and passages in one graph and lets Personalized PageRank spread from what the question matches to what is a hop or two away.
+
+### Graph
+- A copy of index E (see [`lightrag`](../lightrag/README.md)), plus one passage node per chunk linked to the entities in it, plus synonym edges between entities whose name embeddings have cosine 0.8 or more.
+- Saved as `hipporag.json`, written last. The facts (`head | relation | tail`) go to `<collection>__facts`.
+
+### Facts and filter
+- The top 5 facts by query embedding are the candidates.
+- `hipporag` asks an LLM which of them help. An unusable reply keeps all 5 and flags `graph fallback`, but the PageRank result is still used. `hipporag_nofilter` skips the call.
+
+### Personalized PageRank
+- Seeds: each kept fact's two entities, weighted by the mean score of the kept facts that contain them, plus the passage nodes of the top 100 dense chunks at 0.05 times their score.
+- PageRank with damping 0.5 ranks the passage nodes; their chunks are the result, scored by PageRank.
 - No kept fact or no PageRank result: plain dense search, flagged `graph fallback`.
-- Values chosen, to check against the paper: synonym threshold 0.8, 5 fact candidates, passage weight 0.05, damping 0.5.
+
+### Values to check
+Chosen here, to check against the paper: synonym threshold 0.8, 5 fact candidates, passage weight 0.05, damping 0.5.
 
 Source: Gutiérrez et al., [From RAG to Memory: Non-Parametric Continual Learning for Large Language Models](https://arxiv.org/abs/2502.14802) (HippoRAG 2), ICML 2025. Original HippoRAG: [NeurIPS 2024](https://doi.org/10.52202/079017-1902). Own prompts, reimplemented from the papers.
+
+Code: [`facts.py`](facts.py), [`pipeline.py`](pipeline.py), [`core/graph/ppr.py`](../../core/graph/ppr.py).
 
 ## Run
 

@@ -25,13 +25,28 @@
 - Global on a tight budget: the worst case is 120 LLM calls per question.
 
 ## How it works
-- Index E as in [`lightrag`](../lightrag/README.md), then [`core/graph/communities.py`](../../core/graph/communities.py): Louvain (seed 13) gives the top level; a community over 50 entities is split again, down to 3 levels; groups under 3 entities get no report. One LLM report per community (title, summary, at most 5 findings, rating 0-10), cached; any failure raises `GraphIncomplete`. Reports are embedded in `<collection>__communities`.
+GraphRAG groups the entity graph into communities and has an LLM write a report on each. Local search uses the reports as background for entity questions; global search answers questions about the whole corpus from the reports alone.
+
+### Communities and reports
+- Index E as in [`lightrag`](../lightrag/README.md). Louvain (seed 13) gives the top level; a community over 50 entities is split again, down to 3 levels; groups under 3 entities get no report.
 - Louvain (networkx) replaces the paper's Leiden: the Leiden packages are GPL-3.0 and this repo is MIT.
-- [`local.py`](local.py): the top 10 entities by query embedding; their relations (top 20 by weight); the reports of their deepest communities (top 3); chunks ranked by matched-entity votes, then entity rank. No LLM call before the answer.
-- [`global_search.py`](global_search.py): dynamic community selection. An LLM rates each top-level report 0-10 for the question; only children of reports rated 5 or more are rated next, up to 100 calls. Map: the 20 most relevant kept reports each give scored answer points. Reduce: the top 20 points are the context. The chunks are those behind the kept communities.
-- No entity hit (local) or no relevant community (global): plain dense search, flagged `graph fallback`. Kept communities but no usable point: the chunks are returned, flagged.
+- One LLM report per community: a title, a summary of at most 3 sentences, at most 5 findings and a rating from 0 to 10. Reports are cached; any failure raises `GraphIncomplete`. They are embedded in `<collection>__communities`.
+
+### Local search
+- The top 10 entities by query embedding, their relations (top 20 by weight) and the reports of their deepest communities (top 3).
+- Chunks are ranked by how many matched entities list them, then by entity rank. No LLM call before the answer.
+
+### Global search
+- Dynamic community selection: an LLM rates each top-level report 0 to 10 for the question, and only children of reports rated 5 or more are rated next, up to 100 calls.
+- Map: the 20 most relevant kept reports each give scored answer points. Reduce: the top 20 points are the context.
+- The chunks are those behind the kept communities, by relevance and then entity degree.
+
+### Fallback
+No entity hit (local) or no relevant community (global): plain dense search, flagged `graph fallback`. Kept communities but no usable point: the chunks are returned, flagged.
 
 Source: Edge et al., [From Local to Global: A Graph RAG Approach to Query-Focused Summarization](https://arxiv.org/abs/2404.16130). Dynamic community selection: [Microsoft Research blog](https://www.microsoft.com/en-us/research/blog/graphrag-improving-global-search-via-dynamic-community-selection/). Own prompts, reimplemented from the paper and the blog.
+
+Code: [`local.py`](local.py), [`global_search.py`](global_search.py), [`pipeline.py`](pipeline.py), [`core/graph/communities.py`](../../core/graph/communities.py).
 
 ## Run
 
