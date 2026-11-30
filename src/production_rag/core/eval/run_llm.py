@@ -25,6 +25,7 @@ from production_rag.core.config import Settings
 from production_rag.core.deps import Deps, build_deps, warm_up
 from production_rag.core.eval.answer import estimate_tokens
 from production_rag.core.eval.datasets import Dataset, load_dataset, subsample
+from production_rag.core.eval.graph_arms import GRAPH_METHODS, CostFn, GraphMethod
 from production_rag.core.eval.run import (
     K,
     chunks_for,
@@ -32,6 +33,7 @@ from production_rag.core.eval.run import (
     result_row,
     summarize,
 )
+from production_rag.core.graph.base import FALLBACK
 from production_rag.core.indexing import index_chunks
 from production_rag.core.llm import BudgetExceeded, MissingAPIKey, OpenAIChat, TokenBudget, Usage
 from production_rag.core.models import SearchRequest, SearchSpec, SpecResult
@@ -79,7 +81,8 @@ class Arm:
     estimate: Callable[[str], int]  # upper bound of LLM tokens per query, 0 without an LLM
     suffix: str = ""  # added to the collection name when the arm has its own index
     index: IndexFn | None = None
-    estimate_index: Callable[[Dataset], tuple[int, int]] | None = None  # LLM calls, tokens
+    # LLM calls and tokens of the index; each distinct function is counted once per run
+    estimate_index: tuple[Callable[[Dataset], tuple[int, int]], ...] = ()
 
 
 def prompt_tokens(messages: list[dict[str, str]], max_tokens: int) -> int:
@@ -208,10 +211,50 @@ ARMS: dict[str, Arm] = {
             lambda question: 0,
             suffix="-ctx",
             index=_index_headers,
-            estimate_index=_estimate_headers,
+            estimate_index=(_estimate_headers,),
         ),
     ]
 }
+
+
+def _graph_search(method: GraphMethod) -> SearchFn:
+    async def search(
+        question: str, collection: str, deps: Deps, llm: Any, k: int
+    ) -> tuple[SpecResult, Usage]:
+        got = await method.retrieve(question, collection, deps, llm, k)
+        return got.result, got.usage
+
+    return search
+
+
+def _graph_arms() -> list[Arm]:
+    """Adapters are built once per hook or cost function, so identity still dedupes them."""
+    indexes: dict[Any, IndexFn] = {}
+    costs: dict[CostFn, Callable[[Dataset], tuple[int, int]]] = {}
+
+    def index_fn(hook) -> IndexFn:
+        async def index(deps: Deps, llm: Any, ds: Dataset, collection: str) -> Usage:
+            return await hook(deps, llm, ds.corpus, collection)
+
+        return indexes.setdefault(hook, index)
+
+    def cost_fn(cost: CostFn) -> Callable[[Dataset], tuple[int, int]]:
+        return costs.setdefault(cost, lambda ds: cost(ds.corpus))
+
+    return [
+        Arm(
+            m.name,
+            "chunk_recursive_800",
+            _graph_search(m),
+            m.query_tokens,
+            index=index_fn(m.index),
+            estimate_index=tuple(cost_fn(c) for c in m.index_costs),
+        )
+        for m in GRAPH_METHODS.values()
+    ]
+
+
+ARMS.update((arm.name, arm) for arm in _graph_arms())
 
 
 def collection_name(
@@ -238,7 +281,7 @@ def sample_dataset(ds: Dataset, queries: int, docs: int, seed: int = 13) -> Data
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dataset", choices=["scifact", "tvpl"], required=True)
+    parser.add_argument("--dataset", choices=["scifact", "tvpl", "2wiki"], required=True)
     parser.add_argument("--methods", nargs="+", required=True, help=f"rows: {', '.join(ARMS)}")
     parser.add_argument("--query-limit", type=int)
     parser.add_argument("--sample-queries", type=int)
@@ -272,11 +315,11 @@ def preflight(args: argparse.Namespace) -> OpenAIChat | None:
 def estimate(arms: list[Arm], ds: Dataset) -> tuple[int, int]:
     """LLM calls and upper-bound tokens for the run."""
     calls = tokens = 0
+    for cost in dict.fromkeys(c for arm in arms for c in arm.estimate_index):
+        index_calls, index_tokens = cost(ds)
+        calls += index_calls
+        tokens += index_tokens
     for arm in arms:
-        if arm.estimate_index is not None:
-            index_calls, index_tokens = arm.estimate_index(ds)
-            calls += index_calls
-            tokens += index_tokens
         for question in ds.queries.values():
             used = arm.estimate(question)
             tokens += used
@@ -317,8 +360,11 @@ async def run_arm(
                 used = Usage()
             ms = (time.perf_counter() - t0) * 1000
         usage += used
-        # a failed call used no token; a reply the method could not use still cost tokens
-        fallbacks += arm.estimate(question) > 0 and (used.total == 0 or result.error == UNUSABLE)
+        # a graph arm flags its own fallback; for the others a failed call used no token,
+        # and a reply the method could not use still cost tokens
+        fallbacks += result.error == FALLBACK or (
+            arm.estimate(question) > 0 and (used.total == 0 or result.error == UNUSABLE)
+        )
         return result_row(arm.name, qid, result, ms, ds.qrels[qid])
 
     rows = await asyncio.gather(*(one(qid, q) for qid, q in ds.queries.items()))
@@ -354,18 +400,18 @@ async def main(argv: list[str] | None = None) -> int:
     rows: list[dict[str, Any]] = []
     usage = Usage()
     llm_fallbacks: dict[str, int] = {}
-    done: set[str] = set()
+    done: set[tuple[str, Any]] = set()
     try:
         for arm in arms:
             coll = collections[arm.name]
-            if coll in done:
+            if (coll, arm.index) in done:  # graph arms share a collection with their own hook
                 continue
-            done.add(coll)
+            done.add((coll, arm.index))
             started = time.perf_counter()
             if arm.index is not None:
                 used = await arm.index(deps, llm, ds, coll)
                 usage += used
-                print(f"{coll}: indexed with context, {used.total} tokens")
+                print(f"{coll}: {arm.name} index built, {used.total} tokens")
             else:
                 chunks = chunks_for(ds.corpus, get_variant(arm.variant))
                 print(f"{coll}: {await index_chunks(deps, coll, chunks)} indexed")

@@ -4,6 +4,7 @@ from production_rag.core.eval.datasets import Dataset
 from production_rag.core.eval.run_llm import (
     ARMS,
     Arm,
+    _estimate_headers,
     collection_name,
     estimate,
     fail_if_all_fell_back,
@@ -11,6 +12,7 @@ from production_rag.core.eval.run_llm import (
     run_arm,
     sample_dataset,
 )
+from production_rag.core.graph.base import FALLBACK
 from production_rag.core.llm import Usage
 from production_rag.core.models import SpecResult
 
@@ -120,3 +122,23 @@ def test_fail_if_all_fell_back():
         fail_if_all_fell_back("x", 10, 10)
     fail_if_all_fell_back("x", 3, 10)  # some fallbacks are recorded in the results, not fatal
     fail_if_all_fell_back("x", 0, 0)
+
+
+def test_contextual_headers_estimate_unchanged():
+    ds = _dataset()
+    assert ARMS["contextual_headers"].estimate_index == (_estimate_headers,)
+    assert estimate([ARMS["contextual_headers"]], ds) == _estimate_headers(ds)
+
+
+async def test_run_arm_counts_graph_fallback_flag_even_without_llm():
+    async def search(question, collection, deps, llm, k):
+        return SpecResult(status="ok", rows=[], elapsed_ms=1, error=FALLBACK), Usage()
+
+    arm = Arm("g", "dense", search, lambda q: 0)
+    _, _, fallbacks = await run_arm(arm, _dataset(), "c", None, None, 1)
+    assert fallbacks == 10
+
+
+def test_parse_args_accepts_2wiki():
+    args = parse_args(["--dataset", "2wiki", "--methods", "hipporag", "--estimate-only"])
+    assert args.dataset == "2wiki" and args.methods == ["hipporag"]

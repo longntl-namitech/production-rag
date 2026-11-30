@@ -7,6 +7,16 @@
   configs `corpus` (`id`, `title`, `text`), `queries` (`id`, `text`), `qrels`,
   all split `test`. Scores are strings ("1", "1.0").
 
+- 2wiki: 2WikiMultihopQA, `xanhho/2WikiMultihopQA` (Apache-2.0). Its loading script no longer
+  runs, so `dev.parquet` is read with the parquet builder; the `test` file has no answers or
+  supporting facts. Checked 2026-11-30: 12,576 dev rows with columns `_id`, `type`,
+  `question`, `answer`, `context`, `supporting_facts`, `evidences`. `context` and
+  `supporting_facts` are JSON strings: `[[title, [sentence, ...]], ...]` and
+  `[[title, sentence_index], ...]`. Every supporting title is in its row's context. The corpus
+  is the union of the sampled questions' paragraphs, keyed by title; a few titles carry
+  different text in different rows, and the first one seen is kept. Qrels: the supporting
+  titles. Also an answer dataset (gold answer, supporting titles as gold docs).
+
 Answer datasets (question, gold answer, corpus):
 
 - mini_wiki: `rag-datasets/rag-mini-wikipedia`, licence `cc-by-3.0` per its card. Configs
@@ -34,15 +44,17 @@ import json
 import random
 import re
 import tarfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
 from production_rag.core.eval.download import fetch
 
-DEFAULT_QUERY_LIMIT = {"scifact": None, "tvpl": 1000}
-ANSWER_DATASETS = ("mini_wiki", "vi_legal")
-DEFAULT_SAMPLE = {"mini_wiki": 150, "vi_legal": 100}
+DEFAULT_QUERY_LIMIT = {"scifact": None, "tvpl": 1000, "2wiki": 100}
+ANSWER_DATASETS = ("mini_wiki", "vi_legal", "2wiki")
+DEFAULT_SAMPLE = {"mini_wiki": 150, "vi_legal": 100, "2wiki": 100}
+TWOWIKI_REPO = "xanhho/2WikiMultihopQA"
+TWOWIKI_SPLIT = "dev"
 _CONTEXT_PREFIX = re.compile(r"^\s*ngữ cảnh\s*\d+\s*:\s*")
 SCIFACT_URL = "https://scifact.s3-us-west-2.amazonaws.com/release/latest/data.tar.gz"
 SCIFACT_SHA256 = "11c621288d41ac144d29b13b0f8503b3820b7d6e8b1f6ff24dff335c196d76be"
@@ -73,11 +85,48 @@ def _qrels(rows) -> dict[str, dict[str, int]]:
     return qrels
 
 
+def twowiki_doc_id(title: str) -> str:
+    return "2w-" + hashlib.sha1(title.encode()).hexdigest()[:12]
+
+
+def twowiki_parse(
+    rows: list[dict],
+) -> tuple[
+    dict[str, tuple[str | None, str]], dict[str, str], dict[str, dict[str, int]], dict[str, str]
+]:
+    """Corpus (title, sentences joined), questions, qrels (supporting titles), gold answers."""
+    corpus: dict[str, tuple[str | None, str]] = {}
+    questions: dict[str, str] = {}
+    qrels: dict[str, dict[str, int]] = {}
+    gold: dict[str, str] = {}
+    for row in rows:
+        qid = "2w-q" + row["_id"]
+        for title, sentences in json.loads(row["context"]):
+            corpus.setdefault(twowiki_doc_id(title), (title, " ".join(sentences).strip()))
+        questions[qid] = row["question"]
+        gold[qid] = row["answer"]
+        qrels[qid] = {twowiki_doc_id(t): 1 for t, _ in json.loads(row["supporting_facts"])}
+    return corpus, questions, qrels, gold
+
+
+def _twowiki_rows() -> list[dict]:
+    from datasets import load_dataset as hf_load
+
+    url = f"hf://datasets/{TWOWIKI_REPO}/{TWOWIKI_SPLIT}.parquet"
+    return list(hf_load("parquet", data_files=url, split="train"))
+
+
 def load_dataset(
-    name: Literal["scifact", "tvpl"], query_limit: int | None = None, seed: int = 13
+    name: Literal["scifact", "tvpl", "2wiki"], query_limit: int | None = None, seed: int = 13
 ) -> Dataset:
     from datasets import load_dataset as hf_load
 
+    if name == "2wiki":
+        rows = {"2w-q" + r["_id"]: r for r in _twowiki_rows()}
+        limit = query_limit if query_limit is not None else DEFAULT_QUERY_LIMIT[name]
+        keep = subsample(list(rows), limit, seed)
+        corpus, queries, qrels, _ = twowiki_parse([rows[q] for q in keep])
+        return Dataset(f"2wiki-q{len(queries)}", corpus, queries, qrels)
     if name == "scifact":
         corpus_rows = hf_load("BeIR/scifact", "corpus", split="corpus")
         query_rows = hf_load("BeIR/scifact", "queries", split="queries")
@@ -109,6 +158,7 @@ class AnswerDataset:
     corpus: dict[str, tuple[str | None, str]]
     questions: dict[str, str]
     gold: dict[str, str]
+    gold_docs: dict[str, set[str]] = field(default_factory=dict)  # empty for mini_wiki
 
 
 def sample_ids(ids: list[str], n: int, seed: int = 13) -> list[str]:
@@ -120,15 +170,23 @@ def strip_context_prefix(text: str) -> str:
     return _CONTEXT_PREFIX.sub("", text).strip()
 
 
+def _legal_id(text: str) -> str:
+    return "vl-" + hashlib.sha1(text.encode()).hexdigest()[:12]
+
+
 def legal_corpus(rows: list[dict]) -> dict[str, tuple[None, str]]:
     corpus: dict[str, tuple[None, str]] = {}
     for row in rows:
         for passage in row["context"]:
             text = strip_context_prefix(passage)
             if text:
-                key = "vl-" + hashlib.sha1(text.encode()).hexdigest()[:12]
-                corpus.setdefault(key, (None, text))
+                corpus.setdefault(_legal_id(text), (None, text))
     return corpus
+
+
+def legal_gold_docs(row: dict) -> set[str]:
+    """Corpus ids of the row's own context passages."""
+    return {_legal_id(t) for p in row["context"] if (t := strip_context_prefix(p))}
 
 
 def _with_ids(rows, prefix: str) -> list[tuple[str, dict]]:
@@ -136,10 +194,17 @@ def _with_ids(rows, prefix: str) -> list[tuple[str, dict]]:
 
 
 def load_answer_dataset(
-    name: Literal["mini_wiki", "vi_legal"], sample: int | None = None, seed: int = 13
+    name: Literal["mini_wiki", "vi_legal", "2wiki"], sample: int | None = None, seed: int = 13
 ) -> AnswerDataset:
     from datasets import load_dataset as hf_load
 
+    gold_docs: dict[str, set[str]] = {}
+    if name == "2wiki":
+        rows = {"2w-q" + r["_id"]: r for r in _twowiki_rows()}
+        keep = sample_ids(list(rows), sample if sample is not None else len(rows), seed)
+        corpus, questions, qrels, gold = twowiki_parse([rows[q] for q in keep])
+        gold_docs = {q: set(docs) for q, docs in qrels.items()}
+        return AnswerDataset(name, corpus, questions, gold, gold_docs)
     if name == "mini_wiki":
         repo = "rag-datasets/rag-mini-wikipedia"
         passages = hf_load(repo, "text-corpus", split="passages")
@@ -156,6 +221,7 @@ def load_answer_dataset(
         corpus = legal_corpus(rows)
         questions = {f"q{i}": row["question"] for i, row in enumerate(rows)}
         gold = {f"q{i}": row["answer"] for i, row in enumerate(rows)}
+        gold_docs = {f"q{i}": legal_gold_docs(row) for i, row in enumerate(rows)}
     else:
         raise ValueError(f"unknown answer dataset {name!r}")
 
@@ -163,7 +229,8 @@ def load_answer_dataset(
         keep = sample_ids(list(questions), sample, seed)
         questions = {qid: questions[qid] for qid in keep}
         gold = {qid: gold[qid] for qid in keep}
-    return AnswerDataset(name, corpus, questions, gold)
+        gold_docs = {qid: gold_docs[qid] for qid in keep if qid in gold_docs}
+    return AnswerDataset(name, corpus, questions, gold, gold_docs)
 
 
 @dataclass

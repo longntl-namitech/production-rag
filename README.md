@@ -20,8 +20,8 @@
 
 | | |
 |---|---|
-| **18 method folders** | Parsing and chunking, sparse, dense and hybrid retrieval, reranking (cross-encoder and LLM), LLM query rewriting, context expansion and compression, fact check, retrieval sufficiency, input guardrails |
-| **4 public datasets** | SciFact and TVPL for retrieval, rag-mini-wikipedia and vi_RAG LegalRAG for answers; English and Vietnamese |
+| **25 method folders** | Parsing and chunking, sparse, dense and hybrid retrieval, reranking (cross-encoder and LLM), LLM query rewriting, context expansion and compression, fact check, retrieval sufficiency, input guardrails, graph RAG (passage graph, RAPTOR, LightRAG, HippoRAG, PathRAG, GraphRAG, DRIFT) |
+| **5 public datasets** | SciFact and TVPL for retrieval, rag-mini-wikipedia and vi_RAG LegalRAG for answers, 2WikiMultihopQA for multi-hop retrieval and answers; English and Vietnamese |
 | **Same shape everywhere** | Every method folder has a `README.md`, a `pipeline.py` and an `example.py` |
 | **Token-capped LLM runs** | LLM evals have an estimate-only mode and a token cap (`--max-tokens`) |
 
@@ -108,7 +108,7 @@ Correctness moved by up to 0.07 between two runs, so smaller gaps are noise. The
 
 ## Methods
 
-<p align="center"><img src="docs/diagrams/methods_table.svg" alt="Table of the 18 method folders in pipeline order, each with its flow from input to output and a one-line description; methods that call an LLM are yellow." width="100%"></p>
+<p align="center"><img src="docs/diagrams/methods_table.svg" alt="Table of the 25 method folders in pipeline order, each with its flow from input to output and a one-line description; methods that call an LLM are yellow." width="100%"></p>
 
 Grouped by the pipeline stage they change. `LLM` means the method needs `OPENAI_API_KEY`.
 
@@ -128,10 +128,21 @@ Grouped by the pipeline stage they change. `LLM` means the method needs `OPENAI_
 | Retrieve | [`deadline_fanout`](src/production_rag/methods/deadline_fanout/README.md) | none | `local-models` | Deadline budget and spec fan-out; latency bench in its README |
 | Rerank | [`rerank`](src/production_rag/methods/rerank/README.md) | `hybrid_rrf_rerank` | `local-models` | Hybrid RRF, then a cross-encoder over the top candidates |
 | Rerank | [`llm_rerank`](src/production_rag/methods/llm_rerank/README.md) | none | `local-models`, LLM | An LLM scores the top 20 dense results from 0 to 10 and the best 5 are kept; the score is not a probability |
+| Graph | [`passage_graph`](src/production_rag/methods/passage_graph/README.md) | none | `local-models` | A chunk graph with no LLM (nearest neighbours, next chunk, legal article citations): dense seeds plus their 1-hop neighbours, reranked |
+| Graph | [`raptor`](src/production_rag/methods/raptor/README.md) | none | `graph`, `local-models`, LLM | Chunks clustered and summarized by an LLM into a tree of up to 3 levels; one search over chunks and summaries |
+| Graph | [`lightrag`](src/production_rag/methods/lightrag/README.md) | none | `graph`, `local-models`, LLM | LLM keywords matched to extracted entities (local) and relations (global); chunks ranked by votes |
+| Graph | [`hipporag`](src/production_rag/methods/hipporag/README.md) | none | `graph`, `local-models`, LLM | Matched facts, filtered by an LLM, seed Personalized PageRank over entities and passages |
+| Graph | [`pathrag`](src/production_rag/methods/pathrag/README.md) | none | `graph`, `local-models`, LLM | Flow-pruned paths between matched entities, given to the generator as text |
+| Graph | [`graphrag`](src/production_rag/methods/graphrag/README.md) | none | `graph`, `local-models`, LLM | Louvain communities with LLM reports; local search over entities, global search over rated reports with map-reduce |
+| Graph | [`drift`](src/production_rag/methods/drift/README.md) | none | `graph`, `local-models`, LLM | A primer over community reports, then GraphRAG local searches for its follow-up questions |
 | Context | [`context_expansion`](src/production_rag/methods/context_expansion/README.md) | none | `local-models` | Neighbour chunks or the full document around each hit; answer numbers in its README |
 | Context | [`contextual_compression`](src/production_rag/methods/contextual_compression/README.md) | none | `local-models`, LLM | After retrieval an LLM keeps only the sentences that help answer the question, so the prompt carries fewer tokens |
 | Verify | [`retrieval_sufficiency`](src/production_rag/methods/retrieval_sufficiency/README.md) | none | `local-models`, LLM | After retrieval an LLM says whether the top 5 passages are enough to answer the question; nothing is searched again |
 | Verify | [`fact_check`](src/production_rag/methods/fact_check/README.md) | none | `local-models`, LLM | Claims from a statement, evidence per claim, verdict: supported, refuted, unverified; `not_relevant` when nothing is checkable |
+
+### Graph RAG
+
+The seven graph folders share one LLM extraction pass per chunk ([`core/graph/`](src/production_rag/core/graph/)), cached on disk, so its cost is paid once per corpus. Their eval arms are in the retrieval eval (`core/eval/run_llm.py`), the answer eval (`core/eval/answer.py`, on vi_legal and 2WikiMultihopQA) and a global-question eval (`core/eval/global_eval.py`). They have not been run yet: the index alone is about 4M tokens on a 350-500 document sample, and every eval has `--estimate-only`. Two caveats from the [research notes](dev/graph-rag/research.md#6-main-caveats): controlled studies find vanilla RAG often matches or beats GraphRAG on single-hop questions, which most of this repo's sets are; and the global eval's questions and verdicts both come from an LLM, so even debiased its numbers are directional.
 
 ## Quickstart
 
@@ -236,6 +247,8 @@ Next: speculative search, LLM rerank, cache, embedding comparison, `cpu_embeddin
 - Vietnamese stopwords: [stopwords/vietnamese-stopwords](https://github.com/stopwords/vietnamese-stopwords), MIT.
 - LLM for generation and judging: OpenAI, default `gpt-5.4-nano`, set with `OPENAI_MODEL`.
 - Answer eval data: [rag-datasets/rag-mini-wikipedia](https://huggingface.co/datasets/rag-datasets/rag-mini-wikipedia) (`cc-by-3.0` per its card, Wikipedia text) and the `LegalRAG` config of [DuyTa/vi_RAG](https://huggingface.co/datasets/DuyTa/vi_RAG) (`apache-2.0` per its card; the id now redirects to sailor2/Vietnamese_RAG; its answers were aligned with LLMs per the card). VLQA is not used because it is not released yet.
+- Multi-hop data: [xanhho/2WikiMultihopQA](https://huggingface.co/datasets/xanhho/2WikiMultihopQA), Apache-2.0, downloaded at runtime and not stored here.
+- Graph extra: `networkx` and `scikit-learn`, both BSD-3-Clause. Louvain is used instead of Leiden because the Leiden packages are GPL-3.0.
 - Datasets are downloaded at runtime and not stored here: [BeIR/scifact](https://huggingface.co/datasets/BeIR/scifact) and [GreenNode/TVPL-Retrieval-VN](https://huggingface.co/datasets/GreenNode/TVPL-Retrieval-VN), both CC-BY-SA-4.0.
 - Parse extra: `pdfplumber`, `python-docx`, `python-pptx`, `openpyxl`, `markdownify` and `beautifulsoup4`, all MIT.
 - Parsing eval data: 7 arXiv papers (CC BY 4.0, except `arxiv-1602.06541v2`, CC BY-SA 4.0) with the [py-pdf/benchmarks](https://github.com/py-pdf/benchmarks) ground truth (BSD-3-Clause, pinned commit `18ee8c4`), and the [docling](https://github.com/docling-project/docling) test fixtures (MIT, pinned commit `a7760ab`). Downloaded at runtime, not stored here.

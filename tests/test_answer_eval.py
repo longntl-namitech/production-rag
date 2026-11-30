@@ -9,16 +9,20 @@ from production_rag.core.eval import answer
 from production_rag.core.eval.answer import (
     ANSWER_METHODS,
     FRONT_ENDS,
+    GRAPH_ANSWER_METHODS,
     collection_for,
+    collection_names,
     estimate_item,
     estimate_tokens,
     parse_args,
     preflight,
     run_items,
+    sample_answer_corpus,
     summarize_answers,
 )
 from production_rag.core.eval.datasets import AnswerDataset
-from production_rag.core.llm import AuthFailed, LLMError, OpenAIChat, TokenBudget
+from production_rag.core.graph.base import context_row
+from production_rag.core.llm import AuthFailed, LLMError, OpenAIChat, TokenBudget, Usage
 
 
 class FakeReranker:
@@ -486,3 +490,116 @@ async def test_budget_stop_with_concurrency_drops_cut_questions(deps):
     assert all(i["status"] == "ok" and i["faithfulness"] for i in items)
     # at most `concurrency` calls pass the cap: 250 + 2 * 100
     assert 300 <= chat.budget.used <= 450
+
+
+async def test_graph_front_end_answers_from_context(deps, monkeypatch):
+    async def front_end(question, collection, deps, llm, k):
+        assert collection == "g"
+        rows = [text_row("solar panels on roofs", doc_id="d1")]
+        return answer.Retrieved(rows, Usage(), 1, context=[context_row("entities", "E-CONTEXT")])
+
+    monkeypatch.setitem(FRONT_ENDS, "lightrag_hybrid", front_end)
+    llm = FakeLLM(judged())
+    item = await answer.run_one(
+        "lightrag_hybrid", "q1", "solar", "gold", deps, "c", llm, 2, graph_collection="g"
+    )
+    generation, _, faithfulness = llm.calls
+    assert "E-CONTEXT" in generation[-1]["content"]
+    assert "E-CONTEXT" in faithfulness[-1]["content"]
+    assert item["context"] == "graph" and item["doc_ids"] == ["d1"]
+
+
+async def test_plain_front_end_context_is_chunks(deps):
+    item = await answer.run_one(
+        "naive_rag", "q1", "solar panels", "g", deps, "c", FakeLLM(judged()), 2, "unused"
+    )
+    assert item["context"] == "chunks" and item["status"] == "ok"
+
+
+async def test_graph_front_end_without_llm_returns_naive_rows(deps):
+    got = await FRONT_ENDS["graphrag_local"]("solar panels", "c", deps, None, 2)
+    assert got.rows and got.context == []
+
+
+def test_graph_answer_methods_are_the_context_builders():
+    assert "lightrag_hybrid" in GRAPH_ANSWER_METHODS and "drift" in GRAPH_ANSWER_METHODS
+    assert "hipporag" not in GRAPH_ANSWER_METHODS and "passage_graph" not in GRAPH_ANSWER_METHODS
+
+
+def test_sample_answer_corpus_keeps_gold_and_caps():
+    ds = AnswerDataset(
+        "vi_legal",
+        corpus={f"d{i}": (None, f"text {i}") for i in range(1000)},
+        questions={"q1": "x"},
+        gold={"q1": "y"},
+    )
+    out = sample_answer_corpus(ds, 500, {"q1": {"d7"}, "q2": {"d9"}})
+    assert "d7" in out.corpus and len(out.corpus) == 500
+    assert out.questions == ds.questions
+
+
+def test_collection_names():
+    assert collection_names("vi_legal", None, 100) == (
+        "answer-vi_legal-c800",
+        "answer-vi_legal-r800",
+    )
+    assert collection_names("vi_legal", 500, 100) == (
+        "answer-vi_legal-s500q100-c800",
+        "answer-vi_legal-s500q100-r800",
+    )
+    assert collection_names("2wiki", None, 100)[1] == "answer-2wiki-sallq100-r800"
+
+
+def test_parse_args_accepts_graph_methods_and_sample_docs():
+    args = parse_args(
+        ["--dataset", "vi_legal", "--methods", "naive_rag", "drift", "--sample-docs", "500"]
+        + ["--estimate-only"]
+    )
+    assert args.methods == ["naive_rag", "drift"] and args.sample_docs == 500
+
+
+def test_parse_args_refuses_graph_methods_on_mini_wiki(capsys):
+    with pytest.raises(SystemExit):
+        parse_args(["--dataset", "mini_wiki", "--methods", "drift", "--estimate-only"])
+    assert "no gold passages" in capsys.readouterr().err
+
+
+def test_default_methods_unchanged():
+    assert parse_args(["--dataset", "vi_legal", "--estimate-only"]).methods == list(ANSWER_METHODS)
+
+
+def test_estimate_item_adds_graph_query_and_context_cost():
+    rows = [text_row("solar panels")]
+    plain = estimate_item("q", "g", rows, "naive_rag")
+    assert estimate_item("q", "g", rows, "graphrag_local") > plain
+    assert estimate_item("q", "g", rows, "drift") > estimate_item("q", "g", rows, "graphrag_local")
+    assert answer.llm_calls("drift") == 3 + 4 and answer.llm_calls("graphrag_local") == 3
+
+
+def test_summary_marks_graph_context_and_fallbacks():
+    items = [{**_item(), "front_end": "drift", "fallback": True}]
+    summary = summarize_answers(items, ["drift"])
+    assert summary["drift"]["context"] == "graph" and summary["drift"]["fallbacks"] == 1
+
+
+async def test_cli_estimate_only_with_graph_methods_skips_graph_index(cli, monkeypatch, capsys):
+    fake = FakeLLM(lambda m: "x")
+    monkeypatch.setattr(answer, "preflight", lambda args: fake)
+    monkeypatch.chdir(cli)  # an empty extraction cache under .cache/llm
+
+    async def no_index(*a):
+        raise AssertionError("graph index built under --estimate-only")
+
+    method = answer.GRAPH_METHODS["lightrag_hybrid"]
+    monkeypatch.setitem(
+        answer.GRAPH_METHODS, "lightrag_hybrid", dataclasses.replace(method, index=no_index)
+    )
+    code = await answer.main(
+        ["--dataset", "vi_legal", "--methods", "naive_rag", "lightrag_hybrid"]
+        + ["--sample-docs", "1", "--estimate-only"]
+    )
+    assert code == 0 and fake.calls == []
+    out = capsys.readouterr().out
+    assert "answer-vi_legal-s1q2-c800" in out
+    # 2 x 3 naive_rag + 2 x 4 lightrag_hybrid + 1 extraction call for the one sampled document
+    assert "estimate: questions=2 methods=2 llm_calls=15 upper_bound_tokens=" in out

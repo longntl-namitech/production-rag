@@ -138,3 +138,15 @@ def test_answer_report_header(tmp_path):
         "Judged by the same model that answers."
     ) in text
     assert "| `naive_rag` | 0.500 |" in text and "incomplete" in text.lower()
+
+
+def test_answer_report_names_judged_context():
+    summary = {
+        "naive_rag": {**ANSWER_SUMMARY["naive_rag"], "context": "chunks"},
+        "drift": {**ANSWER_SUMMARY["naive_rag"], "context": "graph"},
+    }
+    assert report.context_note(summary) == (
+        "\nFaithfulness judged against: chunks for `naive_rag`; "
+        "the method's built context for `drift`.\n"
+    )
+    assert report.context_note(ANSWER_SUMMARY) == ""  # older runs, no graph method
