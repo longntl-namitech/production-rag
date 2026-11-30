@@ -96,7 +96,21 @@ def _answer_report(run: dict[str, Any]) -> str:
     )
     if not meta["complete"]:
         header += "Incomplete run: stopped at the token budget.\n\n"
-    return header + answer_table(run["summary"]) + "\n"
+    return header + answer_table(run["summary"]) + "\n" + context_note(run["summary"])
+
+
+def context_note(summary: dict[str, Any]) -> str:
+    """Which passages the faithfulness judge saw; empty when no method built its own context."""
+    by_kind: dict[str, list[str]] = {"chunks": [], "graph": []}
+    for method, s in summary.items():
+        by_kind[s.get("context", "chunks")].append(f"`{method}`")
+    if not by_kind["graph"]:
+        return ""
+    chunks = f"chunks for {', '.join(by_kind['chunks'])}; " if by_kind["chunks"] else ""
+    return (
+        f"\nFaithfulness judged against: {chunks}"
+        f"the method's built context for {', '.join(by_kind['graph'])}.\n"
+    )
 
 
 def main(path: str) -> None:
