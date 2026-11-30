@@ -25,13 +25,35 @@ The title prefix and the heading path already exist in the repo: `core/indexing.
 - Documents are short or every chunk already names its subject. The sentence costs one LLM call per chunk at index time and adds nothing.
 
 ## How it works
-- [`context.py`](context.py): for each chunk, the LLM reads the document and the chunk and writes one short sentence that places the chunk in the document (plain text, capped at 200 tokens, in the document's language). A document longer than 12,000 characters is cut there before it goes into the prompt.
-- The sentence is embedded and BM25-encoded together with the title and the chunk. The stored and returned text stays the raw chunk, so reranking, display and generation are unchanged.
-- Results are cached on disk under `.cache/llm` (git-ignored), keyed by model, prompt and input text, so a rerun costs no tokens. A failed or empty generation leaves that chunk without context and is not cached. `BudgetExceeded` propagates, and what was already generated stays cached.
-- A collection that already holds every chunk is reused as is, so delete it after changing the chunking or the prompt. If any chunk gets no context sentence (a failed call), `index` raises `ContextIncomplete` and writes nothing, so a half-contextual collection is never kept; fix the cause and rerun, and the cache supplies what was already generated.
-- [`pipeline.py`](pipeline.py): `index(deps, llm, cache, collection, docs, size=800)` chunks the documents (recursive, 800 characters), adds the context and indexes them; `search` searches that collection with the `chunk_recursive_800` configuration (dense).
+A chunk cut out of its document often loses its subject: the document says what "it" or "staff" refers to, the chunk does not. The fix is to write that missing context down once, at index time, and let the retriever see it next to the chunk. Query time is unchanged.
+
+### Chunking
+- Documents are cut into recursive chunks of up to 800 characters (paragraphs first, then lines, sentences and words), the same as the `chunk_recursive_800` baseline, so the context sentence is the only difference.
+
+### Context sentence
+- For each chunk, an LLM reads the whole document and the chunk and writes one short sentence that says where the chunk sits in the document and what it is about, using names and terms from the document.
+- The sentence is written in the document's language, with no preamble or quotes, and is capped at 200 tokens. A reply cut off by the cap is thrown away, not kept half-finished.
+- A document longer than 12,000 characters is cut there before it goes into the prompt, which bounds the cost per call; a chunk from beyond that point is placed using only the start of the document.
+- The cost is one LLM call per chunk, run 8 at a time. Each call carries the document, so long documents with many chunks pay for that document many times.
+
+### What gets embedded
+- The title, the context sentence and the chunk are embedded together, for both the dense vector and the BM25 vector, so the context helps both kinds of search.
+- The stored and returned text stays the raw chunk. Reranking, display and generation see exactly what they would without this method.
+
+### Caching
+- Each sentence is cached on disk, keyed by the model, the prompt and the input, so a rerun costs no tokens. Changing the model or the prompt makes new keys.
+- A failed, empty or cut-off generation is not cached, so it is retried next time. If the token budget runs out, the run stops, and what was already generated stays cached.
+
+### All-or-nothing indexing
+- If any chunk ends up with no context sentence, nothing is written to the collection. A collection with every chunk is reused as is on later runs, so a half-contextual one could never be repaired; failing the whole run instead means fixing the cause and rerunning, with the cache supplying what was already generated.
+- Because a complete collection is reused, delete it after changing the chunking or the prompt.
+
+### Search
+- Search is plain dense retrieval over the contextual collection, with the same configuration as `chunk_recursive_800`.
 
 Source: Anthropic, [Introducing Contextual Retrieval](https://www.anthropic.com/news/contextual-retrieval) (2024). Own prompt, reimplemented from the description.
+
+Code: [`context.py`](context.py), [`pipeline.py`](pipeline.py).
 
 ## Run
 

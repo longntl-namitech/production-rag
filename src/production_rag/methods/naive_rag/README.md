@@ -20,9 +20,32 @@
 - It is the baseline every other method is compared against.
 
 ## How it works
-- Documents are split into chunks of up to 800 characters by [`chunking.py`](../../core/chunking.py).
-- The query is embedded and the top 5 chunks come back from dense search.
-- The passages are stuffed into the prompt in [`generation.py`](../../core/generation.py), which replies `NO_ANSWER` when the passages lack the answer.
+Every step is the simplest version that works, so each other method can be read as "naive RAG with one step changed".
+
+### Fixed-size chunking
+- Each document is cut into chunks of at most 800 characters, with no overlap.
+- Words are packed one after another until the next word would pass the limit, so a chunk never ends mid-word. Only a single word longer than 800 characters is hard-cut.
+- The cut ignores structure: a paragraph, sentence or heading can be split across two chunks. That is the trade-off of a baseline: no parsing and nothing to tune, but a passage can lose its subject at a boundary.
+
+### Indexing
+- Each chunk is embedded together with its document title, so a chunk that never names its subject still carries the title into its vector.
+- The stored text stays the raw chunk; the title is kept next to it and shown to the LLM later.
+
+### Dense retrieval
+- The question is embedded with the same model, and the 5 chunks closest to it by cosine similarity are returned. No keyword leg, no reranker, no query rewriting.
+- Five passages keep the prompt short, at the cost of missing an answer that only ranks sixth or lower.
+- See [dense retrieval](../dense/README.md) for the embedding model.
+
+### Grounded generation
+- The 5 passages are numbered and placed in one prompt, each with its title, followed by the question. One LLM call, no second pass.
+- The instructions ask the model to use only the passages and no outside knowledge, to answer in the language of the question, to be short and direct, to start a yes/no answer with "yes" or "no", and not to cite passage numbers.
+
+### Abstention
+- When the passages do not contain the answer, the model must reply with exactly `NO_ANSWER`. The reply still counts as an abstention if the model wraps it in quotes or brackets or adds a final period.
+- If retrieval returns nothing, the method abstains without calling the LLM.
+- Abstaining is preferred over guessing: a retrieval miss shows up as a lower correctness score and not as a made-up answer.
+
+Code: [`pipeline.py`](pipeline.py), [`chunking.py`](../../core/chunking.py), [`generation.py`](../../core/generation.py).
 
 ## Run
 

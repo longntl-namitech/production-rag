@@ -25,10 +25,25 @@
 - Retrieval always returns whole documents far longer than a few passages: the prompt grows with them.
 
 ## How it works
-- [`judge.py`](judge.py): one LLM call gets the question and the passages, numbered, and replies `sufficient` or `insufficient` (JSON, capped at 64 tokens). The model judges only from the passage text.
-- The label is the model's own judgement, not a calibrated probability.
-- No passages is `insufficient` with no LLM call. A reply that cannot be used (not JSON, a label outside the two, a reply cut at the cap, a failed call) has no label and an error; the passages are still returned. `BudgetExceeded` propagates.
-- [`pipeline.py`](pipeline.py): the passages come from `hybrid_weighted_rrf` (`base`, top `k` = 5), then `judge_sufficiency`. Nothing is searched again when the label is `insufficient`.
+Retrieval always returns its top k, whether or not they hold the answer. Retrieval sufficiency adds one cheap check between retrieval and generation: an LLM reads the retrieved passages and says whether they are enough to answer the question. The label is a signal for whatever comes next (answer, search again, or say "not found"); this method does not act on it.
+
+### Retrieve
+The passages come from a normal search, by default the top 5 of `hybrid_weighted_rrf`; any variant can be used. A small k keeps the judge prompt short; the trade-off is that an answer sitting at rank 6 or below is not seen, so the label can be `insufficient` while the collection does hold the answer.
+
+### Judge sufficiency
+- One LLM call gets the question and the passages, numbered, and replies `sufficient` or `insufficient`. The output is capped at 64 tokens, since only the label is needed.
+- The model is told to judge from the passage text only, not from what it knows, so a question it could answer from memory is still `insufficient` when the passages do not cover it.
+- The label is the model's own judgement, not a calibrated probability, so there is no threshold to tune.
+
+### Edge cases
+- No passages is `insufficient` without an LLM call: that is an answer, not a failure.
+- A reply that cannot be used (not valid, a label outside the two, cut at the cap, or a failed call) has no label and an error, and the passages are still returned. It is never turned into `insufficient`.
+- If retrieval itself fails, there are no passages and no label.
+
+### No retry
+Nothing is searched again when the label is `insufficient`. Retrying, reformulating or abstaining is left to the caller.
+
+Code: [`judge.py`](judge.py), [`pipeline.py`](pipeline.py).
 
 ## Run
 

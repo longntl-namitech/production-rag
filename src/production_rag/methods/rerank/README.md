@@ -25,12 +25,24 @@
 - The deadline is tight. Here it adds ~0.8 to 1 s p50 on CPU for a pool of 100.
 
 ## How it works
-- [`pipeline/rerank_stage.py`](../../core/pipeline/rerank_stage.py):
-  - The candidate pool is widened to `min(k * 4, 100)` before reranking, then cut back to `k`.
-  - Skipped when less than 300 ms of the request budget is left (`rerank: skipped_budget`), or when there is one candidate (`skipped_trivial`).
-  - On error or timeout the retrieval order is kept (`rerank: failed`); the spec still succeeds.
-- Backends ([`rerankers/`](../../core/rerankers/)): local `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`, or any Cohere-compatible `/rerank` endpoint (`RERANK_BASE_URL`, `RERANK_API_KEY`).
-- Rescue: the top result was wrong before reranking and is right after. Damage: the reverse. Both are measured against `hybrid_rrf` on the same query.
+Reranking is a two-stage search. A fast first stage finds candidates that are probably relevant, and a slower, more precise model decides their order. The first stage only has to get the right passage into the pool; the second stage has to put it on top.
+
+### Wider candidate pool
+The first stage is hybrid search: dense and sparse retrieval fused with Reciprocal Rank Fusion. Instead of asking it for `k` results, the pool is widened to four times `k`, capped at 100, and each leg fetches four times the pool before fusion. A wider pool gives the reranker more chances to find a passage the first stage ranked too low, but every extra candidate is one more pair the reranker must score, so the cap bounds the cost. A retrieval score threshold is not applied when reranking, because the reranker replaces the retrieval scores and a threshold on the old scale would no longer mean anything.
+
+### Cross-encoder scoring
+A cross-encoder reads the query and one passage together, in one pass of the model, and outputs a relevance score for that pair. This is more precise than the first stage, where the query and the passage are encoded separately and only compared afterwards: the model can see which words of the passage relate to which words of the query. The price is that nothing can be computed ahead of time, so every candidate costs a model call at query time, which is why it only runs on a small pool. The passage is scored as title plus text, the same text the dense and sparse legs indexed. The default model is the multilingual `mmarco-mMiniLMv2-L12-H384-v1`, run locally on CPU; any Cohere-compatible hosted rerank endpoint can be used instead.
+
+### Sort and cut back to k
+The pool is sorted by the reranker's score, which replaces the retrieval score, and cut back to `k`. Recall at `k` can only change through what moves into or out of the top `k`; anything the first stage did not put in the pool cannot be recovered.
+
+### Budget guard
+Reranking is treated as optional. It is skipped when less than 300 ms of the request budget is left, and when there is only one candidate, since there is nothing to reorder. When it runs, it may use the remaining budget minus a 50 ms safety margin.
+
+### Fallback on error
+If the reranker fails or runs past its time, the request still succeeds with the first-stage order, and the result records that the rerank failed. A slow or broken reranker therefore costs precision, never the answer. A missing local model install is the exception: it is a setup error, so it fails the search instead of silently returning the first-stage order.
+
+Code: [`pipeline/rerank_stage.py`](../../core/pipeline/rerank_stage.py), [`rerankers/`](../../core/rerankers/).
 
 ## Run
 
@@ -39,6 +51,8 @@ uv run --extra local-models python -m production_rag.methods.rerank.example
 ```
 
 ## Results
+Rescue: the top result was wrong before reranking and is right after. Damage: the reverse. Both are measured against `hybrid_rrf` on the same query.
+
 SciFact:
 
 | Method | recall@10 | recall@100 | mrr@10 | ndcg@10 | p50 ms | p95 ms | Rescue | Damage |
