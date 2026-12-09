@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 960" width="1600" height="960">
+<style>/*FONT*/
+text{font-family:Hand,'Patrick Hand',sans-serif;fill:#111}
+.t{font-size:31px}.s{font-size:24px;fill:#8a8d93}.b{font-size:24px;fill:#fff}
+.o{stroke:#1a1a1a;stroke-width:4;stroke-linejoin:round;stroke-linecap:round}
+</style>
+<defs>
+  <polygon id="arr" points="0,-9 26,-9 26,-22 50,0 26,22 26,9 0,9" fill="#b6b9c0"/>
+  <path id="spark" d="M0,-15 Q2,-2 15,0 Q2,2 0,15 Q-2,2 -15,0 Q-2,-2 0,-15Z" fill="#ffd93b" class="o" stroke-width="3"/>
+</defs>
+<rect width="1600" height="960" fill="#fff"/>
+
+<!-- header -->
+<text x="60" y="70" font-size="46">production-rag</text>
+<text x="330" y="70" class="s" font-size="28">files → answers · every step measured on public data</text>
+<use href="#spark" x="1222" y="60"/>
+<text x="1246" y="69" class="s">= LLM call (OPENAI_API_KEY)</text>
+
+<!-- ============ row 1: ingest ============ -->
+<rect x="60" y="112" width="44" height="36" rx="9" fill="#1a1a1a"/><text x="82" y="138" class="b" text-anchor="middle">1</text>
+<text x="116" y="140" class="t">ingest</text><text x="210" y="140" class="s">offline, once per corpus</text>
+
+<!-- files -->
+<g transform="translate(130,240)">
+  <rect x="-20" y="-62" width="70" height="95" rx="6" fill="#ececec" class="o"/>
+  <rect x="-30" y="-54" width="70" height="95" rx="6" fill="#f6f6f6" class="o"/>
+  <rect x="-40" y="-46" width="70" height="95" rx="6" fill="#fff" class="o"/>
+  <path d="M-28,-28H18M-28,-14H18M-28,0H8" class="o" stroke-width="3"/>
+  <rect x="-52" y="14" width="52" height="26" rx="6" fill="#ff7b86" class="o" stroke-width="3"/>
+  <text x="-26" y="34" font-size="18" text-anchor="middle" fill="#fff">PDF</text>
+  <rect x="4" y="22" width="58" height="26" rx="6" fill="#6fd3f5" class="o" stroke-width="3"/>
+  <text x="33" y="42" font-size="18" text-anchor="middle">DOCX</text>
+</g>
+<text x="130" y="340" class="t" text-anchor="middle">files</text>
+<text x="130" y="370" class="s" text-anchor="middle">pdf · docx · pptx · xlsx</text>
+
+<use href="#arr" x="236" y="240"/>
+
+<!-- parse -->
+<g transform="translate(392,240)">
+  <rect x="-40" y="-52" width="80" height="104" rx="8" fill="#fff" class="o"/>
+  <text x="-26" y="-16" font-size="34">#</text>
+  <path d="M-4,-26H26M-4,-14H18" class="o" stroke-width="3"/>
+  <rect x="-26" y="4" width="52" height="36" rx="4" fill="#6fd3f5" class="o" stroke-width="3"/>
+  <path d="M-26,22H26M-9,4V40M9,4V40" class="o" stroke-width="3"/>
+</g>
+<text x="392" y="340" class="t" text-anchor="middle">parse</text>
+<text x="392" y="370" class="s" text-anchor="middle">to markdown · tables kept</text>
+
+<use href="#arr" x="498" y="240"/>
+
+<!-- chunk -->
+<g transform="translate(654,240)">
+  <rect x="-44" y="-52" width="80" height="22" rx="6" fill="#6fd3f5" class="o"/>
+  <rect x="-44" y="-22" width="80" height="22" rx="6" fill="#ffe066" class="o"/>
+  <rect x="-44" y="8" width="80" height="22" rx="6" fill="#7ee081" class="o"/>
+  <rect x="-44" y="38" width="80" height="22" rx="6" fill="#ff8a95" class="o"/>
+  <circle cx="44" cy="-40" r="24" fill="#fff" class="o"/>
+  <circle cx="34" cy="-30" r="6" fill="none" class="o" stroke-width="3"/>
+  <circle cx="34" cy="-50" r="6" fill="none" class="o" stroke-width="3"/>
+  <path d="M39,-33L58,-46M39,-47L58,-34" class="o" stroke-width="3"/>
+</g>
+<text x="654" y="340" class="t" text-anchor="middle">chunk</text>
+<text x="654" y="370" class="s" text-anchor="middle">fixed · heading · semantic</text>
+
+<use href="#arr" x="760" y="240"/>
+
+<!-- contextual headers -->
+<g transform="translate(916,240)">
+  <path d="M-46,-46H46V22L22,46H-46Z" fill="#ffe066" class="o"/>
+  <path d="M22,46V22H46Z" fill="#f4a340" class="o"/>
+  <path d="M-30,-18q8,-10 16,0t16,0t16,0M-30,4q8,-10 16,0" fill="none" class="o" stroke-width="3.5"/>
+  <use href="#spark" x="50" y="-56"/>
+</g>
+<text x="916" y="340" class="t" text-anchor="middle">context header</text>
+<text x="916" y="370" class="s" text-anchor="middle">one sentence per chunk</text>
+
+<use href="#arr" x="1022" y="240"/>
+
+<!-- embed -->
+<g transform="translate(1178,240)">
+  <rect x="-46" y="-50" width="92" height="100" rx="14" fill="#fff" class="o"/>
+  <rect x="-32" y="-36" width="58" height="12" rx="6" fill="#6fd3f5" class="o" stroke-width="3"/>
+  <rect x="-32" y="-18" width="34" height="12" rx="6" fill="#3d8bfd" class="o" stroke-width="3"/>
+  <rect x="-32" y="0" width="48" height="12" rx="6" fill="#6fd3f5" class="o" stroke-width="3"/>
+  <rect x="-32" y="18" width="24" height="12" rx="6" fill="#3d8bfd" class="o" stroke-width="3"/>
+</g>
+<text x="1178" y="340" class="t" text-anchor="middle">embed</text>
+<text x="1178" y="370" class="s" text-anchor="middle">dense jina v5 · sparse bm25</text>
+
+<use href="#arr" x="1284" y="240"/>
+
+<!-- vector store -->
+<g transform="translate(1440,240)">
+  <path d="M-42,-36V36A42,14 0 0 0 42,36V-36" fill="#e6e7ea" class="o"/>
+  <path d="M-42,-8A42,14 0 0 0 42,-8M-42,14A42,14 0 0 0 42,14" fill="none" class="o" stroke-width="3"/>
+  <ellipse cx="0" cy="-36" rx="42" ry="14" fill="#6fd3f5" class="o"/>
+</g>
+<text x="1440" y="340" class="t" text-anchor="middle">qdrant</text>
+<text x="1440" y="370" class="s" text-anchor="middle">dense + sparse vectors</text>
+
+<!-- store -> retrieve -->
+<path d="M1440,384V412H654V464" fill="none" stroke="#b6b9c0" stroke-width="16" stroke-linejoin="round"/>
+<polygon points="634,462 674,462 654,490" fill="#b6b9c0"/>
+<text x="1300" y="446" class="s" text-anchor="middle">search</text>
+
+<!-- ============ row 2: query ============ -->
+<rect x="60" y="430" width="44" height="36" rx="9" fill="#1a1a1a"/><text x="82" y="456" class="b" text-anchor="middle">2</text>
+<text x="116" y="458" class="t">query</text><text x="196" y="458" class="s">online, per question</text>
+
+<!-- question -->
+<g transform="translate(130,570)">
+  <path d="M-46,-42H46A10,10 0 0 1 56,-32V20A10,10 0 0 1 46,30H-6L-28,50V30H-46A10,10 0 0 1 -56,20V-32A10,10 0 0 1 -46,-42Z" fill="#6fd3f5" class="o"/>
+  <text x="0" y="16" font-size="54" text-anchor="middle">?</text>
+</g>
+<text x="130" y="670" class="t" text-anchor="middle">question</text>
+
+<use href="#arr" x="236" y="570"/>
+
+<!-- rewrite -->
+<g transform="translate(392,570)">
+  <g transform="rotate(45)">
+    <rect x="-16" y="-50" width="32" height="76" fill="#ffe066" class="o"/>
+    <rect x="-16" y="-64" width="32" height="14" rx="4" fill="#ff8a95" class="o"/>
+    <path d="M-16,26L0,54L16,26Z" fill="#f6d7a7" class="o"/>
+    <path d="M-5,45L0,54L5,45Z" fill="#1a1a1a"/>
+  </g>
+  <use href="#spark" x="46" y="-46"/>
+</g>
+<text x="392" y="670" class="t" text-anchor="middle">rewrite</text>
+<text x="392" y="700" class="s" text-anchor="middle">multi-query · hyde</text>
+
+<use href="#arr" x="498" y="570"/>
+
+<!-- retrieve -->
+<g transform="translate(654,570)">
+  <path d="M18,18L46,46" class="o" stroke-width="12"/>
+  <circle cx="-6" cy="-6" r="36" fill="#fff" class="o"/>
+  <circle cx="-6" cy="-6" r="24" fill="#6fd3f5" class="o" stroke-width="3"/>
+</g>
+<text x="654" y="670" class="t" text-anchor="middle">retrieve</text>
+<text x="654" y="700" class="s" text-anchor="middle">dense · bm25 · hybrid</text>
+
+<use href="#arr" x="760" y="570"/>
+
+<!-- rerank -->
+<g transform="translate(916,570)">
+  <rect x="-46" y="-48" width="74" height="26" rx="7" fill="#7ee081" class="o"/>
+  <rect x="-46" y="-13" width="74" height="26" rx="7" fill="#ffe066" class="o"/>
+  <rect x="-46" y="22" width="74" height="26" rx="7" fill="#e6e7ea" class="o"/>
+  <text x="-33" y="-27" font-size="20" text-anchor="middle">1</text>
+  <text x="-33" y="8" font-size="20" text-anchor="middle">2</text>
+  <text x="-33" y="43" font-size="20" text-anchor="middle">3</text>
+  <path d="M46,40V-40M36,-28L46,-42L56,-28" fill="none" class="o"/>
+</g>
+<text x="916" y="670" class="t" text-anchor="middle">rerank</text>
+<text x="916" y="700" class="s" text-anchor="middle">cross-encoder · llm</text>
+
+<use href="#arr" x="1022" y="570"/>
+
+<!-- context -->
+<g transform="translate(1178,570)">
+  <rect x="-44" y="-52" width="88" height="28" rx="7" fill="#fff" class="o" stroke-dasharray="7 7"/>
+  <rect x="-44" y="-14" width="88" height="28" rx="7" fill="#7ee081" class="o"/>
+  <rect x="-44" y="24" width="88" height="28" rx="7" fill="#fff" class="o" stroke-dasharray="7 7"/>
+  <path d="M0,-30V-48M-7,-41L0,-50L7,-41M0,30V48M-7,41L0,50L7,41" fill="none" class="o" stroke-width="3"/>
+</g>
+<text x="1178" y="670" class="t" text-anchor="middle">context</text>
+<text x="1178" y="700" class="s" text-anchor="middle">neighbours · compress</text>
+
+<use href="#arr" x="1284" y="570"/>
+
+<!-- answer: robot -->
+<g transform="translate(1440,566)">
+  <path d="M0,-44V-58" class="o"/><circle cx="0" cy="-62" r="6" fill="#f4a340" class="o" stroke-width="3"/>
+  <rect x="-54" y="-18" width="12" height="28" rx="5" fill="#e6e7ea" class="o" stroke-width="3"/>
+  <rect x="42" y="-18" width="12" height="28" rx="5" fill="#e6e7ea" class="o" stroke-width="3"/>
+  <rect x="-44" y="-44" width="88" height="70" rx="30" fill="#fff" class="o"/>
+  <rect x="-32" y="-28" width="64" height="36" rx="18" fill="#1f2d3d" class="o" stroke-width="3"/>
+  <path d="M-20,-4l7,-8l7,8M6,-4l7,-8l7,8" fill="none" stroke="#6fd3f5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="-24" y="30" width="48" height="22" rx="10" fill="#fff" class="o"/>
+  <rect x="-16" y="37" width="32" height="8" rx="4" fill="#6fd3f5"/>
+  <use href="#spark" x="58" y="-50"/>
+</g>
+<text x="1440" y="670" class="t" text-anchor="middle">answer</text>
+<text x="1440" y="700" class="s" text-anchor="middle">llm answer · fact check</text>
+
+<!-- ============ row 3: eval ============ -->
+<rect x="60" y="786" width="44" height="36" rx="9" fill="#1a1a1a"/><text x="82" y="812" class="b" text-anchor="middle">3</text>
+<text x="116" y="814" class="t">eval</text>
+
+<rect x="200" y="764" width="1010" height="80" rx="24" fill="#fff" class="o"/>
+<g font-size="22" text-anchor="middle">
+  <rect x="222" y="779" width="178" height="50" rx="10" fill="#6fd3f5" class="o"/><text x="311" y="812">SciFact</text>
+  <rect x="418" y="779" width="178" height="50" rx="10" fill="#ffe066" class="o"/><text x="507" y="812">TVPL</text>
+  <rect x="614" y="779" width="178" height="50" rx="10" fill="#7ee081" class="o"/><text x="703" y="812">mini_wiki</text>
+  <rect x="810" y="779" width="178" height="50" rx="10" fill="#ff8a95" class="o"/><text x="899" y="812">vi_legal</text>
+  <rect x="1006" y="779" width="182" height="50" rx="10" fill="#c7b4ff" class="o"/><text x="1097" y="812">2Wiki</text>
+</g>
+
+<use href="#arr" x="1236" y="804"/>
+
+<!-- results folder -->
+<g transform="translate(1370,804)">
+  <path d="M-46,-34H-14L-6,-24H46V36H-46Z" fill="#f4a340" class="o"/>
+  <rect x="-46" y="-16" width="92" height="52" rx="4" fill="#ffe066" class="o"/>
+  <path d="M-26,0H26M-26,14H26M-4,-6V30" fill="none" class="o" stroke-width="3"/>
+</g>
+<text x="1432" y="800" class="t">results/</text>
+<text x="1432" y="830" class="s">one table per run</text>
+
+<text x="705" y="890" font-size="31" fill="#0e8fa8" text-anchor="middle">core/eval measures every box</text>
+<text x="705" y="924" class="s" text-anchor="middle">recall · nDCG · llm judge · tokens estimated before any llm run</text>
+</svg>

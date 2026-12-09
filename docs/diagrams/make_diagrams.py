@@ -248,128 +248,13 @@ class Sketch:
         )
 
 
-def pipeline() -> Sketch:
-    s = Sketch(2000, 1285, seed=1)
-    s.heading(
-        "production-rag: from files to answers",
-        "Each box is a method folder or a core module; each one is measured on public data.",
+def pipeline() -> str:
+    """Flat-icon overview, hand-authored in pipeline.src.svg; only the font is filled in here."""
+    font = base64.b64encode((HERE / "PatrickHand-Latin.ttf").read_bytes()).decode()
+    face = (
+        f"@font-face{{font-family:Hand;src:url(data:font/ttf;base64,{font}) format('truetype');}}"
     )
-    s.text(40, 200, "INGEST (offline)", 32, bold=True)
-    y, h, w, gap = 230, 250, 270, 52
-    xs = [40 + i * (w + gap) for i in range(6)]
-    s.box(xs[0], y, w, h, "lilac", "Files", ["PDF, DOCX, PPTX", "XLSX, HTML", "Markdown"], "folder")
-    s.box(
-        xs[1], y, w, h, "green", "Parse", ["to Markdown", "tables kept", "pip-only parsers"], "doc"
-    )
-    s.box(
-        xs[2],
-        y,
-        w,
-        h,
-        "green",
-        "Chunk",
-        ["fixed, recursive", "heading-aware", "semantic"],
-        "scissors",
-    )
-    s.box(
-        xs[3],
-        y,
-        w,
-        h,
-        "yellow",
-        ["Contextual", "headers"],
-        ["one LLM sentence", "per chunk, cached"],
-        "pencil",
-    )
-    s.box(
-        xs[4],
-        y,
-        w,
-        h,
-        "green",
-        "Embed",
-        ["dense: Jina v5 nano", "sparse: BM25", "en + vi stopwords"],
-        "bolt",
-    )
-    s.cylinder(
-        xs[5],
-        y - 10,
-        300,
-        h + 20,
-        "blue",
-        "Qdrant",
-        ["dense + sparse", "vectors", "title + tags"],
-        "box",
-    )
-    for a, b in zip(xs, xs[1:], strict=False):
-        s.arrow((a + w + 8, y + h / 2), (b - 10, y + h / 2))
-
-    s.dashed_rule(545)
-    s.text(40, 615, "QUERY (online)", 32, bold=True)
-    y, h, w = 650, 270, 300
-    xs = [170 + i * (w + gap) for i in range(5)]
-    s.person(90, y + 40, "question")
-    s.arrow((130, y + h / 2), (xs[0] - 10, y + h / 2))
-    s.box(
-        xs[0],
-        y,
-        w,
-        h,
-        "yellow",
-        ["Query", "rewrite"],
-        ["multi_query", "HyDE", "step-back", "decomposition"],
-        "sparkle",
-    )
-    s.box(
-        xs[1],
-        y,
-        w,
-        h,
-        "green",
-        "Retrieve",
-        ["dense, BM25", "hybrid fusion", "deadline fan-out"],
-        "search",
-    )
-    s.box(xs[2], y, w, h, "green", "Rerank", ["cross-encoder", "over a wider pool"], "trophy")
-    s.box(
-        xs[3],
-        y,
-        w,
-        h,
-        "green",
-        "Context",
-        ["neighbour chunks", "or the full doc", "compression"],
-        "layers",
-    )
-    s.box(xs[4], y, w, h, "yellow", "Answer", ["LLM answer", "fact-check verdict"], "bubble")
-    for a, b in zip(xs, xs[1:], strict=False):
-        s.arrow((a + w + 8, y + h / 2), (b - 10, y + h / 2))
-    qdrant_x = 40 + 5 * (270 + gap) + 150
-    s.arrow((qdrant_x, 492), (qdrant_x, 590), (xs[1] + w / 2, 590), (xs[1] + w / 2, y - 10))
-    s.text((qdrant_x + xs[1] + w / 2) / 2, 580, "search", 24, anchor="middle")
-
-    s.box(
-        xs[1],
-        1000,
-        3 * w + 2 * gap,
-        210,
-        "green",
-        "Eval (core/eval)",
-        [
-            "retrieval: SciFact, TVPL (recall, nDCG)",
-            "answers: mini_wiki, vi_legal (LLM judge)",
-            "tokens estimated before any LLM run",
-        ],
-        "chart",
-    )
-    s.arrow((xs[2] + w / 2, 995), (xs[2] + w / 2, y + h + 10), dash="10 8")
-    s.text(xs[2] + w / 2 + 14, 965, "measures every box", 24)
-    s.cylinder(
-        xs[4], 990, w, 230, "blue", "results/", ["one table per run", "linked from READMEs"], "doc"
-    )
-    s.arrow((xs[1] + 3 * w + 2 * gap + 8, 1105), (xs[4] - 10, 1105))
-    s.text(1960, 1268, "yellow: needs OPENAI_API_KEY", 22, anchor="end")
-    return s
+    return (HERE / "pipeline.src.svg").read_text(encoding="utf-8").replace("/*FONT*/", face)
 
 
 METHODS = [
@@ -1773,8 +1658,9 @@ def methods_table() -> Sketch:
 
 
 def main() -> None:
+    (HERE / "pipeline.svg").write_text(pipeline(), encoding="utf-8")
+    print("wrote docs/diagrams/pipeline.svg")
     for name, sketch in [
-        ("pipeline", pipeline()),
         ("layout", layout()),
         ("add_method", add_method()),
         ("results", results_chart()),
