@@ -27,7 +27,7 @@
 
 ## Architecture
 
-<p align="center"><img src="docs/diagrams/pipeline.svg" alt="Pipeline: files are parsed, chunked, optionally given an LLM context sentence, embedded and stored in Qdrant; a question is optionally rewritten, retrieved, reranked, given context and answered; core/eval measures every step." width="100%"></p>
+<p align="center"><img src="docs/diagrams/pipeline.svg" alt="Pipeline in three rows: ingest (files are parsed, chunked, optionally given an LLM context header, embedded and stored in Qdrant), query (a question is optionally rewritten, retrieved, reranked, given context and answered) and eval (core/eval runs SciFact, TVPL, mini_wiki, vi_legal and 2Wiki and writes results/). A sparkle marks each LLM call." width="100%"></p>
 
 Each box is a method folder under [`src/production_rag/methods/`](src/production_rag/methods/), built on shared parts in `core/`. `core/eval/` runs the methods on the public datasets and writes `results/`.
 
