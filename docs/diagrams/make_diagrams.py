@@ -1,8 +1,8 @@
-"""Draw the README diagrams in a hand-drawn style.
+"""Draw the README diagrams in a flat-icon style with a handwritten font.
 
     uv run python docs/diagrams/make_diagrams.py
 
-Standard library only. The output is deterministic (fixed seeds), so a re-run changes an SVG
+Standard library only. The output is deterministic, so a re-run changes an SVG
 only where the drawing code or its text changed. The font is Patrick Hand (SIL OFL 1.1, see
 OFL.txt), cut down to Latin characters and embedded, so GitHub shows it without loading
 anything.
@@ -12,19 +12,20 @@ import base64
 import html
 import json
 import math
-import random
 import textwrap
 from pathlib import Path
 
 HERE = Path(__file__).parent
-INK = "#1f1f1f"
+INK = "#1a1a1a"
+MUTED = "#8a8d93"
+ARROW = "#b6b9c0"
 FILLS = {
-    "lilac": "#ECE3F8",
-    "yellow": "#FFF3C4",
-    "green": "#DFF2DC",
-    "blue": "#DCEAF8",
-    "pink": "#FBE1E3",
-    "paper": "#FBFAF6",
+    "lilac": "#c7b4ff",
+    "yellow": "#ffe066",
+    "green": "#7ee081",
+    "blue": "#6fd3f5",
+    "pink": "#ff8a95",
+    "paper": "#f6f7f9",
 }
 FONT = "Hand, 'Patrick Hand', 'Comic Sans MS', cursive"
 
@@ -52,46 +53,37 @@ ICONS = {
 
 
 class Sketch:
-    def __init__(self, width: int, height: int, seed: int):
+    def __init__(self, width: int, height: int):
         self.width = width
         self.height = height
-        self.rng = random.Random(seed)
         self.parts: list[str] = []
 
-    def _j(self, amp: float = 1.5) -> float:
-        return self.rng.uniform(-amp, amp)
-
-    def _stroke(self, d: str, width: float = 2.4, opacity: float = 1.0, dash: str = "") -> None:
+    def _stroke(
+        self, d: str, width: float = 4, opacity: float = 1.0, dash: str = "", color: str = INK
+    ) -> None:
         extra = f' stroke-dasharray="{dash}"' if dash else ""
         self.parts.append(
-            f'<path d="{d}" fill="none" stroke="{INK}" stroke-width="{width}" '
+            f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{width}" '
             f'stroke-opacity="{opacity}" stroke-linecap="round" stroke-linejoin="round"{extra}/>'
         )
 
-    def _seg(self, x1: float, y1: float, x2: float, y2: float, bow: float = 2.0) -> str:
-        """A cubic from the current point to (x2, y2) that bows a little, like a pen line."""
-        dx, dy = x2 - x1, y2 - y1
-        length = math.hypot(dx, dy) or 1.0
-        nx, ny = -dy / length, dx / length
-        b1, b2 = self._j(bow), self._j(bow)
-        c1 = (x1 + dx / 3 + nx * b1, y1 + dy / 3 + ny * b1)
-        c2 = (x1 + 2 * dx / 3 + nx * b2, y1 + 2 * dy / 3 + ny * b2)
-        return f"C {c1[0]:.1f} {c1[1]:.1f} {c2[0]:.1f} {c2[1]:.1f} {x2:.1f} {y2:.1f}"
+    def _seg(self, x1: float, y1: float, x2: float, y2: float) -> str:
+        return f"L {x2:.1f} {y2:.1f}"
 
     def _rounded(self, x: float, y: float, w: float, h: float, r: float) -> str:
-        j = self._j
-        return " ".join(
-            [
-                f"M {x + r:.1f} {y + j(0.8):.1f}",
-                self._seg(x + r, y, x + w - r, y),
-                f"Q {x + w:.1f} {y:.1f} {x + w + j(0.8):.1f} {y + r:.1f}",
-                self._seg(x + w, y + r, x + w, y + h - r),
-                f"Q {x + w:.1f} {y + h:.1f} {x + w - r:.1f} {y + h + j(0.8):.1f}",
-                self._seg(x + w - r, y + h, x + r, y + h),
-                f"Q {x:.1f} {y + h:.1f} {x + j(0.8):.1f} {y + h - r:.1f}",
-                self._seg(x, y + h - r, x, y + r),
-                f"Q {x:.1f} {y:.1f} {x + r:.1f} {y:.1f}",
-            ]
+        return (
+            f"M {x + r:.1f} {y:.1f} H {x + w - r:.1f} A {r} {r} 0 0 1 {x + w:.1f} {y + r:.1f} "
+            f"V {y + h - r:.1f} A {r} {r} 0 0 1 {x + w - r:.1f} {y + h:.1f} H {x + r:.1f} "
+            f"A {r} {r} 0 0 1 {x:.1f} {y + h - r:.1f} V {y + r:.1f} A {r} {r} 0 0 1 {x + r:.1f} "
+            f"{y:.1f} Z"
+        )
+
+    def _fill(self, d: str, fill: str, width: float = 4, dash: str = "") -> None:
+        """A closed shape filled flat and outlined in ink."""
+        extra = f' stroke-dasharray="{dash}"' if dash else ""
+        self.parts.append(
+            f'<path d="{d}" fill="{fill}" stroke="{INK}" stroke-width="{width}" '
+            f'stroke-linejoin="round"{extra}/>'
         )
 
     def text(
@@ -103,31 +95,49 @@ class Sketch:
         anchor: str = "start",
         bold: bool = False,
         rotate: float = 0,
+        fill: str = INK,
     ) -> None:
-        extra = f' stroke="{INK}" stroke-width="{size / 40:.2f}"' if bold else ""
+        extra = f' stroke="{fill}" stroke-width="{size / 40:.2f}"' if bold else ""
         if rotate:
             extra += f' transform="rotate({rotate} {x:.1f} {y:.1f})"'
         self.parts.append(
             f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size}" text-anchor="{anchor}" '
-            f'fill="{INK}"{extra}>{html.escape(s)}</text>'
+            f'fill="{fill}"{extra}>{html.escape(s)}</text>'
         )
 
-    def icon(self, name: str, x: float, y: float, scale: float = 1.0) -> None:
+    def icon(self, name: str, x: float, y: float, fill: str = "paper") -> None:
+        """A line icon (40 x 40 at x, y) on a flat colour tile."""
+        self._fill(self._rounded(x - 6, y - 6, 52, 52, 12), FILLS[fill], width=3.5)
         self.parts.append(
-            f'<g transform="translate({x:.1f} {y:.1f}) scale({scale})" fill="none" '
-            f'stroke="{INK}" stroke-width="2.2" stroke-linecap="round" '
+            f'<g transform="translate({x:.1f} {y:.1f})" fill="none" '
+            f'stroke="{INK}" stroke-width="3" stroke-linecap="round" '
             f'stroke-linejoin="round">{ICONS[name]}</g>'
         )
 
-    def _content(self, x, y, title, bullets, icon, title_size, size) -> None:
+    def badge(self, x: float, y: float, label: str, size: float = 24) -> None:
+        """A black rounded tag with white text, top-left corner at x, y."""
+        w = 24 + len(label) * size * 0.42
+        self.parts.append(
+            f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{size * 1.5:.1f}" '
+            f'rx="{size * 0.38:.1f}" fill="{INK}"/>'
+        )
+        self.text(x + w / 2, y + size * 1.08, label, size, anchor="middle", fill="#FFFFFF")
+
+    def _content(self, x, y, title, bullets, icon, fill, title_size, size) -> None:
         titles = [title] if isinstance(title, str) else list(title)
-        tx = x + 22
         if icon:
-            self.icon(icon, x + 18, y + 20)
-            tx = x + 70
+            self.icon(icon, x + 22, y + 22, fill)
+            tx = x + 84
+        else:
+            cy = y + 50 - title_size / 3
+            self.parts.append(
+                f'<circle cx="{x + 34:.1f}" cy="{cy:.1f}" r="10" fill="{FILLS[fill]}" '
+                f'stroke="{INK}" stroke-width="3.5"/>'
+            )
+            tx = x + 56
         ty = y + 50
         for line in titles:
-            self.text(tx, ty, line, title_size, bold=True)
+            self.text(tx, ty, line, title_size)
             ty += title_size + 6
         ty += 8
         for bullet in bullets:
@@ -148,23 +158,20 @@ class Sketch:
         size: float = 22,
         r: float = 22,
     ) -> None:
-        self.parts.append(f'<path d="{self._rounded(x, y, w, h, r)}" fill="{FILLS[fill]}"/>')
-        self._stroke(self._rounded(x, y, w, h, r))
-        self._stroke(self._rounded(x, y, w, h, r), width=1.2, opacity=0.5)
-        self._content(x, y, title, bullets, icon, title_size, size)
+        """A white card; its colour shows on the icon tile, or on a dot before the title."""
+        self._fill(self._rounded(x, y, w, h, r), "#FFFFFF")
+        self._content(x, y, title, bullets, icon, fill, title_size, size)
 
     def label_box(
         self, x: float, y: float, w: float, h: float, fill: str, label: str, size: float = 22
     ) -> None:
-        """A small box with one centred line, for lists of names."""
-        self.parts.append(f'<path d="{self._rounded(x, y, w, h, 14)}" fill="{FILLS[fill]}"/>')
-        self._stroke(self._rounded(x, y, w, h, 14), width=2.0)
+        """A small flat-colour cell with one centred line, for lists of names."""
+        self._fill(self._rounded(x, y, w, h, 12), FILLS[fill], width=3.5)
         self.text(x + w / 2, y + h / 2 + size / 3, label, size, anchor="middle")
 
     def frame(self, x: float, y: float, w: float, h: float, label: str) -> None:
-        self.parts.append(f'<path d="{self._rounded(x, y, w, h, 26)}" fill="{FILLS["paper"]}"/>')
-        self._stroke(self._rounded(x, y, w, h, 26), width=2.0, dash="14 10")
-        self.text(x + 28, y + 44, label, 30, bold=True)
+        self._fill(self._rounded(x, y, w, h, 26), FILLS["paper"], width=3.5, dash="14 11")
+        self.badge(x + 24, y + 18, label, 24)
 
     def cylinder(
         self,
@@ -180,55 +187,49 @@ class Sketch:
         rx, ry = w / 2, 20
         body = (
             f"M {x} {y + ry} L {x} {y + h - ry} A {rx} {ry} 0 0 0 {x + w} {y + h - ry} "
-            f"L {x + w} {y + ry} A {rx} {ry} 0 0 0 {x} {y + ry} Z"
+            f"L {x + w} {y + ry}"
         )
-        self.parts.append(f'<path d="{body}" fill="{FILLS[fill]}"/>')
-        for width, opacity in ((2.4, 1.0), (1.2, 0.5)):
-            top_ry = ry + self._j(1.2)
-            self._stroke(
-                f"M {x} {y + ry} A {rx} {top_ry:.1f} 0 0 1 {x + w} {y + ry} "
-                f"A {rx} {top_ry:.1f} 0 0 1 {x} {y + ry}",
-                width,
-                opacity,
-            )
-            self._stroke(
-                f"M {x} {y + ry} {self._seg(x, y + ry, x, y + h - ry)} "
-                f"A {rx} {ry + self._j(1.2):.1f} 0 0 0 {x + w} {y + h - ry} "
-                f"{self._seg(x + w, y + h - ry, x + w, y + ry)}",
-                width,
-                opacity,
-            )
-        self._content(x, y + 2 * ry - 8, title, bullets, icon, 30, 22)
+        self._fill(body, "#FFFFFF")
+        self._fill(
+            f"M {x} {y + ry} A {rx} {ry} 0 0 1 {x + w} {y + ry} A {rx} {ry} 0 0 1 {x} {y + ry} Z",
+            FILLS[fill],
+        )
+        self._content(x, y + 2 * ry - 8, title, bullets, icon, fill, 30, 22)
 
-    def arrow(self, *points, dash: str = "", head: float = 16) -> None:
-        d = f"M {points[0][0]:.1f} {points[0][1]:.1f} " + " ".join(
-            self._seg(a[0], a[1], b[0], b[1], bow=1.4)
-            for a, b in zip(points, points[1:], strict=False)
-        )
-        self._stroke(d, dash=dash)
+    def arrow(self, *points, head: float = 22) -> None:
+        """A thick grey arrow along the points, with a filled head on the last segment."""
         (x1, y1), (x2, y2) = points[-2], points[-1]
         angle = math.atan2(y2 - y1, x2 - x1)
-        for side in (-1, 1):
-            a = angle + math.pi + side * 0.45
-            self._stroke(
-                f"M {x2:.1f} {y2:.1f} L {x2 + head * math.cos(a):.1f} {y2 + head * math.sin(a):.1f}"
-            )
+        ca, sa = math.cos(angle), math.sin(angle)
+        bx, by = x2 - head * ca, y2 - head * sa
+        d = f"M {points[0][0]:.1f} {points[0][1]:.1f} " + " ".join(
+            f"L {px:.1f} {py:.1f}" for px, py in [*points[1:-1], (bx + ca, by + sa)]
+        )
+        self._stroke(d, width=head * 0.5, color=ARROW)
+        w = head * 0.85
+        self.parts.append(
+            f'<path d="M {x2:.1f} {y2:.1f} L {bx - w * sa:.1f} {by + w * ca:.1f} '
+            f'L {bx + w * sa:.1f} {by - w * ca:.1f} Z" fill="{ARROW}" stroke="{ARROW}" '
+            f'stroke-width="2" stroke-linejoin="round"/>'
+        )
 
     def dashed_rule(self, y: float) -> None:
-        self._stroke(f"M 30 {y} {self._seg(30, y, self.width - 30, y, bow=1)}", dash="20 14")
+        self._stroke(f"M 30 {y} L {self.width - 30} {y}", width=4, dash="20 14", color=ARROW)
 
     def person(self, cx: float, top: float, label: str) -> None:
+        self.parts.append(
+            f'<circle cx="{cx}" cy="{top + 18}" r="18" fill="{FILLS["yellow"]}" '
+            f'stroke="{INK}" stroke-width="4"/>'
+        )
         self._stroke(
-            f"M {cx + 18} {top + 18} A 18 18 0 1 1 {cx + 17.9} {top + 17} "
-            f"M {cx} {top + 36} {self._seg(cx, top + 36, cx, top + 92)} "
-            f"M {cx - 30} {top + 58} {self._seg(cx - 30, top + 58, cx + 30, top + 58)} "
+            f"M {cx} {top + 36} L {cx} {top + 92} M {cx - 30} {top + 58} L {cx + 30} {top + 58} "
             f"M {cx} {top + 92} L {cx - 26} {top + 134} M {cx} {top + 92} L {cx + 26} {top + 134}"
         )
         self.text(cx, top + 170, label, 26, anchor="middle")
 
     def heading(self, title: str, subtitle: str) -> None:
-        self.text(40, 70, title, 52, bold=True)
-        self.text(40, 116, subtitle, 25)
+        self.text(40, 72, title, 50)
+        self.text(40, 116, subtitle, 26, fill=MUTED)
 
     def svg(self) -> str:
         font = base64.b64encode((HERE / "PatrickHand-Latin.ttf").read_bytes()).decode()
@@ -248,128 +249,13 @@ class Sketch:
         )
 
 
-def pipeline() -> Sketch:
-    s = Sketch(2000, 1285, seed=1)
-    s.heading(
-        "production-rag: from files to answers",
-        "Each box is a method folder or a core module; each one is measured on public data.",
+def pipeline() -> str:
+    """Flat-icon overview, hand-authored in pipeline.src.svg; only the font is filled in here."""
+    font = base64.b64encode((HERE / "PatrickHand-Latin.ttf").read_bytes()).decode()
+    face = (
+        f"@font-face{{font-family:Hand;src:url(data:font/ttf;base64,{font}) format('truetype');}}"
     )
-    s.text(40, 200, "INGEST (offline)", 32, bold=True)
-    y, h, w, gap = 230, 250, 270, 52
-    xs = [40 + i * (w + gap) for i in range(6)]
-    s.box(xs[0], y, w, h, "lilac", "Files", ["PDF, DOCX, PPTX", "XLSX, HTML", "Markdown"], "folder")
-    s.box(
-        xs[1], y, w, h, "green", "Parse", ["to Markdown", "tables kept", "pip-only parsers"], "doc"
-    )
-    s.box(
-        xs[2],
-        y,
-        w,
-        h,
-        "green",
-        "Chunk",
-        ["fixed, recursive", "heading-aware", "semantic"],
-        "scissors",
-    )
-    s.box(
-        xs[3],
-        y,
-        w,
-        h,
-        "yellow",
-        ["Contextual", "headers"],
-        ["one LLM sentence", "per chunk, cached"],
-        "pencil",
-    )
-    s.box(
-        xs[4],
-        y,
-        w,
-        h,
-        "green",
-        "Embed",
-        ["dense: Jina v5 nano", "sparse: BM25", "en + vi stopwords"],
-        "bolt",
-    )
-    s.cylinder(
-        xs[5],
-        y - 10,
-        300,
-        h + 20,
-        "blue",
-        "Qdrant",
-        ["dense + sparse", "vectors", "title + tags"],
-        "box",
-    )
-    for a, b in zip(xs, xs[1:], strict=False):
-        s.arrow((a + w + 8, y + h / 2), (b - 10, y + h / 2))
-
-    s.dashed_rule(545)
-    s.text(40, 615, "QUERY (online)", 32, bold=True)
-    y, h, w = 650, 270, 300
-    xs = [170 + i * (w + gap) for i in range(5)]
-    s.person(90, y + 40, "question")
-    s.arrow((130, y + h / 2), (xs[0] - 10, y + h / 2))
-    s.box(
-        xs[0],
-        y,
-        w,
-        h,
-        "yellow",
-        ["Query", "rewrite"],
-        ["multi_query", "HyDE", "step-back", "decomposition"],
-        "sparkle",
-    )
-    s.box(
-        xs[1],
-        y,
-        w,
-        h,
-        "green",
-        "Retrieve",
-        ["dense, BM25", "hybrid fusion", "deadline fan-out"],
-        "search",
-    )
-    s.box(xs[2], y, w, h, "green", "Rerank", ["cross-encoder", "over a wider pool"], "trophy")
-    s.box(
-        xs[3],
-        y,
-        w,
-        h,
-        "green",
-        "Context",
-        ["neighbour chunks", "or the full doc", "compression"],
-        "layers",
-    )
-    s.box(xs[4], y, w, h, "yellow", "Answer", ["LLM answer", "fact-check verdict"], "bubble")
-    for a, b in zip(xs, xs[1:], strict=False):
-        s.arrow((a + w + 8, y + h / 2), (b - 10, y + h / 2))
-    qdrant_x = 40 + 5 * (270 + gap) + 150
-    s.arrow((qdrant_x, 492), (qdrant_x, 590), (xs[1] + w / 2, 590), (xs[1] + w / 2, y - 10))
-    s.text((qdrant_x + xs[1] + w / 2) / 2, 580, "search", 24, anchor="middle")
-
-    s.box(
-        xs[1],
-        1000,
-        3 * w + 2 * gap,
-        210,
-        "green",
-        "Eval (core/eval)",
-        [
-            "retrieval: SciFact, TVPL (recall, nDCG)",
-            "answers: mini_wiki, vi_legal (LLM judge)",
-            "tokens estimated before any LLM run",
-        ],
-        "chart",
-    )
-    s.arrow((xs[2] + w / 2, 995), (xs[2] + w / 2, y + h + 10), dash="10 8")
-    s.text(xs[2] + w / 2 + 14, 965, "measures every box", 24)
-    s.cylinder(
-        xs[4], 990, w, 230, "blue", "results/", ["one table per run", "linked from READMEs"], "doc"
-    )
-    s.arrow((xs[1] + 3 * w + 2 * gap + 8, 1105), (xs[4] - 10, 1105))
-    s.text(1960, 1268, "yellow: needs OPENAI_API_KEY", 22, anchor="end")
-    return s
+    return (HERE / "pipeline.src.svg").read_text(encoding="utf-8").replace("/*FONT*/", face)
 
 
 METHODS = [
@@ -438,7 +324,7 @@ CORE = [
 def layout() -> Sketch:
     rows = -(-len(METHODS) // 5)
     dy = (rows - 3) * 84  # the methods frame grows by one row height per row past three
-    s = Sketch(2000, 1140 + dy, seed=2)
+    s = Sketch(2000, 1140 + dy)
     s.heading(
         "Repository layout",
         "src/production_rag: methods use core; core/eval runs the methods on public data.",
@@ -480,7 +366,7 @@ def layout() -> Sketch:
 
 
 def add_method() -> Sketch:
-    s = Sketch(2000, 400, seed=3)
+    s = Sketch(2000, 400)
     s.heading("Adding a method", "The same four steps for every folder.")
     steps = [
         (
@@ -502,6 +388,7 @@ def add_method() -> Sketch:
     for i, (fill, title, bullets, icon) in enumerate(steps):
         x = 75 + i * (w + gap)
         s.box(x, 170, w, 190, fill, title, bullets, icon)
+        s.badge(x - 12, 152, str(i + 1), 22)
         if i:
             s.arrow((x - gap + 8, 265), (x - 10, 265))
     return s
@@ -540,7 +427,7 @@ def _ndcg(ref: tuple[str, str]) -> float:
 def results_chart() -> Sketch:
     lo, hi = 0.60, 0.85
     x0, x1 = 560, 1680
-    s = Sketch(2000, 1120, seed=4)
+    s = Sketch(2000, 1120)
     s.heading(
         "Retrieval at a glance",
         "nDCG@10 on SciFact (English, 300 queries) and TVPL (Vietnamese legal, 1,000 queries).",
@@ -550,15 +437,14 @@ def results_chart() -> Sketch:
         return x0 + (v - lo) / (hi - lo) * (x1 - x0)
 
     def circle(cx: float, cy: float) -> None:
-        s.parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="13" fill="{FILLS["blue"]}"/>')
-        s._stroke(f"M {cx + 13:.1f} {cy:.1f} A 13 13 0 1 1 {cx + 12.9:.1f} {cy - 1:.1f}")
+        s.parts.append(
+            f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="13" fill="{FILLS["blue"]}" '
+            f'stroke="{INK}" stroke-width="3.5"/>'
+        )
 
     def square(cx: float, cy: float) -> None:
         x, y = cx - 13, cy - 13
-        s.parts.append(
-            f'<rect x="{x:.1f}" y="{y:.1f}" width="26" height="26" fill="{FILLS["pink"]}"/>'
-        )
-        s._stroke(s._rounded(x, y, 26, 26, 3), width=2.2)
+        s._fill(s._rounded(x, y, 26, 26, 4), FILLS["pink"], width=3.5)
 
     # shape and fill both differ, so the two sets read apart without colour
     circle(1180, 160)
@@ -576,7 +462,7 @@ def results_chart() -> Sketch:
             continue
         cy = y + row_h / 2
         s.text(60, cy + 8, label, 25)
-        s._stroke(f"M {x0} {cy} {s._seg(x0, cy, x1, cy, bow=0.6)}", width=1.0, opacity=0.25)
+        s._stroke(f"M {x0} {cy} L {x1} {cy}", width=2, color=ARROW)
         a, b = _ndcg(sci), _ndcg(tvpl)
         circle(px(a), cy)
         square(px(b), cy)
@@ -585,7 +471,7 @@ def results_chart() -> Sketch:
 
     for i in range(6):
         v = lo + i * 0.05
-        s._stroke(f"M {px(v):.1f} {top} L {px(v):.1f} {y}", width=1.0, opacity=0.35, dash="6 8")
+        s._stroke(f"M {px(v):.1f} {top} L {px(v):.1f} {y}", width=2, dash="6 8", color=ARROW)
         s.text(px(v), y + 34, f"{v:.2f}", 22, anchor="middle")
     s.text(
         40,
@@ -1562,9 +1448,9 @@ FLOWS = {
 }
 
 
-def flow(subtitle: str, cols: list, seed: int, title: str) -> Sketch:
+def flow(subtitle: str, cols: list, title: str) -> Sketch:
     """A row of boxes joined by arrows; a column with several boxes is a parallel step."""
-    margin, gap, top = 75, 80, 205
+    margin, gap, top = 75, 80, 225
 
     def box_h(box) -> float:
         lines = 1 if isinstance(box[1], str) else len(box[1])
@@ -1578,7 +1464,7 @@ def flow(subtitle: str, cols: list, seed: int, title: str) -> Sketch:
     heights = [single if len(col) == 1 else h for col, h in zip(cols, heights, strict=True)]
     totals = [len(col) * h + (len(col) - 1) * 30 for col, h in zip(cols, heights, strict=True)]
     mid = top + max(totals) / 2
-    s = Sketch(2000, int(top + max(totals) + 110), seed)
+    s = Sketch(2000, int(top + max(totals) + 110))
     s.heading(title, subtitle)
     if any(box[4] for col in cols for box in col):  # graph flows show no traced example
         s.text(40, 156, f"e.g. SciFact claim {EX['qid']}: {EX['query']}", 22)
@@ -1592,17 +1478,24 @@ def flow(subtitle: str, cols: list, seed: int, title: str) -> Sketch:
             s.box(x, y, w, h, fill, name, bullets, icon)
             if example:
                 first = y + h - 20 - 28 * (len(example) - 1)
-                s._stroke(f"M {x + 22} {first - 28} L {x + w - 22} {first - 28}", 1.6, 0.5, "8 8")
+                s._stroke(
+                    f"M {x + 22} {first - 28} L {x + w - 22} {first - 28}",
+                    2,
+                    dash="8 8",
+                    color=ARROW,
+                )
                 for k, line in enumerate(example):
-                    s.text(x + 24, first + 28 * k, ("e.g. " if k == 0 else "       ") + line, 21)
+                    prefix = "e.g. " if k == 0 else "       "
+                    s.text(x + 24, first + 28 * k, prefix + line, 21, fill=MUTED)
+        s.badge(x - 12, ys[0] - 18, str(i + 1), 22)
     for i in range(n - 1):
         x1, x2 = margin + i * (w + gap) + w + 8, margin + (i + 1) * (w + gap) - 10
         for a in centres[i]:
             for b in centres[i + 1]:
                 if len(centres[i]) > 1 and len(centres[i + 1]) > 1:
                     continue
-                s.arrow((x1, a), (x2, b))
-    s.text(1960, s.height - 36, LEGEND, 22, anchor="end")
+                s.arrow((x1, a), (x2, b), head=22 if a == b else 16)
+    s.text(1960, s.height - 36, LEGEND, 22, anchor="end", fill=MUTED)
     return s
 
 
@@ -1739,7 +1632,7 @@ TABLE = [
 
 def methods_table() -> Sketch:
     pitch, top = 88, 150
-    s = Sketch(2000, top + len(TABLE) * pitch + 50, seed=5)
+    s = Sketch(2000, top + len(TABLE) * pitch + 50)
     s.heading(
         f"{len(TABLE)} RAG methods in this repo",
         "Each row is one folder under src/production_rag/methods/, with its flow and what it does.",
@@ -1756,9 +1649,7 @@ def methods_table() -> Sketch:
             if j:
                 ax = fx + slot * j
                 s.arrow((ax - 24, y + 35), (ax + 24, y + 35), head=10)
-        path = s._rounded(dx, y, dw, 70, 14)
-        s.parts.append(f'<path d="{path}" fill="{FILLS["paper"]}"/>')
-        s._stroke(path, width=2.0)
+        s._fill(s._rounded(dx, y, dw, 70, 14), FILLS["paper"], width=3)
         lines = wrap(text, 62, 2)
         for k, line in enumerate(lines):
             s.text(dx + 18, y + (30 if k == 0 else 54) if len(lines) > 1 else y + 42, line, 21)
@@ -1773,8 +1664,9 @@ def methods_table() -> Sketch:
 
 
 def main() -> None:
+    (HERE / "pipeline.svg").write_text(pipeline(), encoding="utf-8")
+    print("wrote docs/diagrams/pipeline.svg")
     for name, sketch in [
-        ("pipeline", pipeline()),
         ("layout", layout()),
         ("add_method", add_method()),
         ("results", results_chart()),
@@ -1783,8 +1675,8 @@ def main() -> None:
         (HERE / f"{name}.svg").write_text(sketch.svg(), encoding="utf-8")
         print(f"wrote docs/diagrams/{name}.svg")
     (HERE / "methods").mkdir(exist_ok=True)
-    for seed, (name, (subtitle, cols)) in enumerate(FLOWS.items(), start=100):
-        sketch = flow(subtitle, cols, seed, name)
+    for name, (subtitle, cols) in FLOWS.items():
+        sketch = flow(subtitle, cols, name)
         (HERE / "methods" / f"{name}.svg").write_text(sketch.svg(), encoding="utf-8")
         print(f"wrote docs/diagrams/methods/{name}.svg")
 
